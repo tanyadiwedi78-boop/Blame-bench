@@ -1,0 +1,141 @@
+"""Command line: check-repo, inject, split, evaluate."""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+
+from blamebench import cases as cases_module
+from blamebench.brain import DEFAULT_BASE_URL, DEFAULT_TIMEOUT_S, get_diagnosis
+from blamebench.config import (
+    CASES_PATH,
+    EVAL_PATH,
+    MAX_CASES,
+    MIN_EVAL_PER_KIND,
+    PYTEST_TIMEOUT_S,
+    SEED,
+    SPLIT_REPORT_PATH,
+    TRAIN_PATH,
+    TRAIN_RATIO,
+)
+from blamebench.evaluate import (
+    confusion_table,
+    pick_specimens,
+    results_markdown,
+    run_brain_over_cases,
+    summarize,
+    trivial_baselines,
+    write_results,
+)
+from blamebench.inject import inject_repo
+from blamebench.repo_check import check_repo
+
+
+def command_check_repo(args: argparse.Namespace) -> int:
+    result = check_repo(Path(args.path))
+    print("repo: " + result["path"])
+    for check in result["checks"]:
+        mark = "pass" if check["passed"] else "FAIL"
+        print("  " + mark.ljust(5) + check["label"].ljust(26) + str(check["value"]))
+    print("verdict: " + ("pass" if result["passed"] else "fail"))
+    return 0 if result["passed"] else 1
+
+
+def command_inject(args: argparse.Namespace) -> int:
+    result = inject_repo(Path(args.repo), args.name, args.limit, args.timeout)
+    cases_module.write_cases(Path(args.out), result["cases"])
+    cases_module.write_cases(Path(args.rejected_out), result["rejected"])
+    print(json.dumps(result["funnel"], indent=2))
+    print("wrote " + str(len(result["cases"])) + " cases to " + args.out)
+    print("wrote " + str(len(result["rejected"])) + " rejections to " + args.rejected_out)
+    return 0
+
+
+def command_split(args: argparse.Namespace) -> int:
+    all_cases = cases_module.read_cases(Path(args.cases))
+    if not all_cases:
+        print("no cases at " + args.cases + ", run inject first")
+        return 1
+    train, held_out = cases_module.split_cases(all_cases, args.seed, args.train_ratio)
+    cases_module.assert_no_overlap(train, held_out)
+    cases_module.write_cases(Path(args.train_out), train)
+    cases_module.write_cases(Path(args.eval_out), held_out)
+    report = cases_module.split_report(train, held_out, args.min_eval)
+    Path(args.report).write_text(report + "\n", encoding="utf-8")
+    print(report)
+    return 0
+
+
+def command_evaluate(args: argparse.Namespace) -> int:
+    held_out = cases_module.read_cases(Path(args.cases))
+    if not held_out:
+        print("no cases at " + args.cases + ", run split first")
+        return 1
+    stub_path = Path(args.stub) if args.stub else None
+
+    def brain_fn(prompt: str) -> dict:
+        return get_diagnosis(prompt, args.brain, stub_path, args.base_url, args.model, args.timeout)
+
+    rows = run_brain_over_cases(held_out, brain_fn)
+    summary = summarize(rows)
+    baselines = trivial_baselines(held_out)
+    table = confusion_table(rows)
+    specimens = pick_specimens(rows, 3)
+    text = results_markdown(summary, table, baselines, specimens, args.label)
+    write_results(Path(args.out), text)
+    print(json.dumps(summary, indent=2))
+    print("wrote " + args.out)
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="blamebench", description="Inject known bugs and measure attribution.")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    check = sub.add_parser("check-repo", help="run the intake checks on a repo")
+    check.add_argument("--path", required=True)
+    check.set_defaults(func=command_check_repo)
+
+    inject = sub.add_parser("inject", help="make cases from one repo")
+    inject.add_argument("--repo", required=True)
+    inject.add_argument("--name", default="")
+    inject.add_argument("--limit", type=int, default=MAX_CASES)
+    inject.add_argument("--timeout", type=int, default=PYTEST_TIMEOUT_S)
+    inject.add_argument("--out", default=str(CASES_PATH))
+    inject.add_argument("--rejected-out", default=str(CASES_PATH.parent / "rejected.jsonl"))
+    inject.set_defaults(func=command_inject)
+
+    split = sub.add_parser("split", help="split cases by function into train and eval")
+    split.add_argument("--cases", default=str(CASES_PATH))
+    split.add_argument("--train-out", default=str(TRAIN_PATH))
+    split.add_argument("--eval-out", default=str(EVAL_PATH))
+    split.add_argument("--report", default=str(SPLIT_REPORT_PATH))
+    split.add_argument("--seed", type=int, default=SEED)
+    split.add_argument("--train-ratio", type=float, default=TRAIN_RATIO)
+    split.add_argument("--min-eval", type=int, default=MIN_EVAL_PER_KIND)
+    split.set_defaults(func=command_split)
+
+    evaluate = sub.add_parser("evaluate", help="run one brain over the eval split")
+    evaluate.add_argument("--cases", default=str(EVAL_PATH))
+    evaluate.add_argument("--brain", default="stub", choices=["stub", "http"])
+    evaluate.add_argument("--stub", default=None)
+    evaluate.add_argument("--base-url", default=DEFAULT_BASE_URL)
+    evaluate.add_argument("--model", default="")
+    evaluate.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT_S)
+    evaluate.add_argument("--label", default="stub brain")
+    evaluate.add_argument("--out", default=str(CASES_PATH.parent / "results.md"))
+    evaluate.set_defaults(func=command_evaluate)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.command == "inject" and not args.name:
+        args.name = Path(args.repo).name
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

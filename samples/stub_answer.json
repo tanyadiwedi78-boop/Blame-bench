@@ -1,0 +1,7 @@
+{
+  "cause_category": "flip_comparison",
+  "suspect_function": "shipping.py::discount_rate",
+  "evidence_line": "shipping.py:12: if months_as_customer > 12:",
+  "change_type": "change_operator",
+  "confidence": 0.62
+}

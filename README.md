@@ -20,6 +20,9 @@ No install step: every command runs from the repo root with the package folder n
     py -m blamebench.cli inject --repo C:\dev\repos\tinydb --name tinydb --out data/cases.jsonl --rejected-out data/rejected.jsonl
     py -m blamebench.cli split
     py -m blamebench.cli evaluate --brain stub --stub samples/stub_answer.json --label "stub smoke test" --out data/results.md
+    py -m blamebench.cli make-trainset
+
+`make-trainset` reads the train split, not all the cases, so no eval function ever reaches the fine-tune. It writes one JSON object per line to `data/train_pairs.jsonl`: `prompt` is exactly the text the evaluator sends, `answer` is the five contract keys built from the injector's own record. A case whose label cannot be built without guessing is refused and counted with its reason, never dropped silently. `confidence` is 1.0 because the label came from the injector, so it is certain by construction; it is not a model's estimate.
 
 Run the tests with:
 
@@ -34,6 +37,14 @@ The funnel is the four numbers `inject` prints: mutants tried, kept, dropped, an
 Nothing is measured on a real repo yet. `data/results.md` is written by a run and never typed by hand.
 
 The numbers from the sample repo are a smoke test of the harness, not a result: the eval split there is five cases over one function, so top-1 function accuracy means nothing.
+
+## The brain
+
+The `http` brain talks to any OpenAI-compatible endpoint. It defaults to Gemini, whose Flash models are free of charge on the free tier: base URL `https://generativelanguage.googleapis.com/v1beta/openai`, model `gemini-3.8-flash`, key in `GEMINI_API_KEY`.
+
+Put the key in a `.env` file next to `pyproject.toml` (copy `.env.example`) or export it. The shell wins over the file. Nothing else is read, and `.env` is git-ignored.
+
+`--base-url` and `--model` override the defaults, so OpenRouter or a local server works too.
 
 ## Limitations
 

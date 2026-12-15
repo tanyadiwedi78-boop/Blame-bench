@@ -7,7 +7,8 @@ import json
 from pathlib import Path
 
 from blamebench import cases as cases_module
-from blamebench.brain import DEFAULT_BASE_URL, DEFAULT_TIMEOUT_S, get_diagnosis
+from blamebench import train as train_module
+from blamebench.brain import DEFAULT_BASE_URL, DEFAULT_MODEL, DEFAULT_TIMEOUT_S, get_diagnosis
 from blamebench.config import (
     CASES_PATH,
     EVAL_PATH,
@@ -16,6 +17,7 @@ from blamebench.config import (
     PYTEST_TIMEOUT_S,
     SEED,
     SPLIT_REPORT_PATH,
+    TRAIN_PAIRS_PATH,
     TRAIN_PATH,
     TRAIN_RATIO,
 )
@@ -89,6 +91,17 @@ def command_evaluate(args: argparse.Namespace) -> int:
     return 0
 
 
+def command_make_trainset(args: argparse.Namespace) -> int:
+    cases = cases_module.read_cases(Path(args.cases))
+    if not cases:
+        print("no cases at " + args.cases + ", run split first")
+        return 1
+    result = train_module.build_pairs(cases)
+    train_module.write_pairs(Path(args.out), result["pairs"])
+    print(train_module.summary(cases, result, args.out))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="blamebench", description="Inject known bugs and measure attribution.")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -121,11 +134,16 @@ def build_parser() -> argparse.ArgumentParser:
     evaluate.add_argument("--brain", default="stub", choices=["stub", "http"])
     evaluate.add_argument("--stub", default=None)
     evaluate.add_argument("--base-url", default=DEFAULT_BASE_URL)
-    evaluate.add_argument("--model", default="")
+    evaluate.add_argument("--model", default=DEFAULT_MODEL)
     evaluate.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT_S)
     evaluate.add_argument("--label", default="stub brain")
     evaluate.add_argument("--out", default=str(CASES_PATH.parent / "results.md"))
     evaluate.set_defaults(func=command_evaluate)
+
+    trainset = sub.add_parser("make-trainset", help="turn cases into prompt and answer pairs")
+    trainset.add_argument("--cases", default=str(TRAIN_PATH))
+    trainset.add_argument("--out", default=str(TRAIN_PAIRS_PATH))
+    trainset.set_defaults(func=command_make_trainset)
     return parser
 
 

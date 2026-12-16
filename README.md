@@ -59,6 +59,8 @@ Add a LICENSE file and name it in the dataset card. The source repos you inject 
 
 ## Real bug cases, no test suite needed
 
+**The 11 humanize cases here are a pipeline proof, not the benchmark.** They exist to show the plumbing end to end on a CPU-only laptop. The real measurement is SWE-bench Lite: 300 single-file bug-fix instances from 12 real projects, the GitHub issue as the report, the merged fix as ground truth. That work lands on a separate branch.
+
 The injector makes synthetic bugs. `static-cases` takes real ones from a repository's own history: commits whose subject reads as a fix, that touch the library and a test file, and that change at most 40 lines in one source file. For each, the prompt is the commit message with the library's own function names removed, plus the pre-fix source of the file the fix touched and three other library files picked by a fixed seed. The answer is compared with what the patch actually changed. Nothing is executed, so it runs on a CPU-only laptop.
 
     py -m blamebench.cli static-cases --repo C:\dev\humanize --package src\humanize --out data\static_cases.jsonl

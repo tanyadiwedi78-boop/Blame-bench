@@ -47,3 +47,31 @@ def build_prompt(failing_test: str, short_summary: str, traceback_text: str, can
     text = text.replace("<TRACEBACK>", traceback_text.strip())
     text = text.replace("<CANDIDATES>", format_candidates(candidates))
     return text
+
+STATIC_PROMPT_TEMPLATE = """You name the cause of one reported bug in a Python library.
+
+A bug report is below. One small fix was made inside one function of this library. Name that function, the exact line that carries the evidence, the kind of cause, and the kind of change that repairs it. You never write the patch.
+
+RULES:
+1. Answer with one JSON object and nothing else. No sentence before it, no sentence after it.
+2. Use exactly these keys: cause_category, suspect_function, evidence_line, change_type, confidence.
+3. cause_category is one of: flip_comparison, swap_operator, wrong_variable, wrong_constant, invert_condition, remove_return.
+4. change_type is one of: change_operator, swap_names, change_constant, invert_condition, restore_return.
+5. suspect_function is the repo path, two colons, then the function name.
+6. evidence_line is the path, a colon, the line number, a colon, then the source text on that line with the leading spaces removed.
+7. Choose the function from the candidate list below. Never name a function that is not in it.
+8. confidence is a number from 0.0 to 1.0.
+
+BUG REPORT:
+<REPORT>
+
+CANDIDATE FUNCTIONS:
+<CANDIDATES>
+"""
+
+
+def build_static_prompt(report: str, candidates: list[dict]) -> str:
+    text = STATIC_PROMPT_TEMPLATE
+    text = text.replace("<REPORT>", report.strip())
+    text = text.replace("<CANDIDATES>", format_candidates(candidates))
+    return text

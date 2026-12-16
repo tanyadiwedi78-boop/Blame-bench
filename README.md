@@ -56,3 +56,12 @@ Put the key in a `.env` file next to `pyproject.toml` (copy `.env.example`) or e
 ## Before you publish
 
 Add a LICENSE file and name it in the dataset card. The source repos you inject into have their own licenses, and their pinned commits go in the card too.
+
+## Real bug cases, no test suite needed
+
+The injector makes synthetic bugs. `static-cases` takes real ones from a repository's own history: commits whose subject reads as a fix, that touch the library and a test file, and that change at most 40 lines in one source file. For each, the prompt is the commit message with the library's own function names removed, plus the pre-fix source of the file the fix touched and three other library files picked by a fixed seed. The answer is compared with what the patch actually changed. Nothing is executed, so it runs on a CPU-only laptop.
+
+    py -m blamebench.cli static-cases --repo C:\dev\humanize --package src\humanize --out data\static_cases.jsonl
+    py -m blamebench.cli static-eval --brain http --cases data\static_cases.jsonl --out data\static_results.md
+
+`cases/static_humanize.jsonl` is the exact set of 11 cases from python-humanize/humanize, MIT licensed, so a run can be repeated without cloning anything. The results file prints the file and function accuracy and three baselines next to them, because a model that scores no better than "always pick the first candidate" has told you nothing.

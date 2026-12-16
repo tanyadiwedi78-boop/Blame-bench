@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 
 from blamebench import cases as cases_module
+from blamebench import static_eval as static_module
 from blamebench import train as train_module
 from blamebench.brain import DEFAULT_BASE_URL, DEFAULT_MODEL, DEFAULT_TIMEOUT_S, get_diagnosis
 from blamebench.config import (
@@ -102,6 +103,42 @@ def command_make_trainset(args: argparse.Namespace) -> int:
     return 0
 
 
+def command_static_cases(args: argparse.Namespace) -> int:
+    cases = static_module.build_cases(Path(args.repo), args.package, args.limit)
+    if not cases:
+        print("no usable bug-fix commits found in " + args.repo)
+        return 1
+    written = static_module.write_cases(Path(args.out), cases)
+    print("wrote " + str(written) + " cases to " + args.out)
+    for case in cases:
+        print("  " + case["commit"][:10] + "  " + case["true_path"] + "::" + case["true_function"] + "  <- " + case["report"][:70])
+    return 0
+
+
+def command_static_eval(args: argparse.Namespace) -> int:
+    cases = static_module.read_cases(Path(args.cases))
+    if not cases:
+        print("no cases at " + args.cases + ", run static-cases first")
+        return 1
+    stub_path = Path(args.stub) if args.stub else None
+
+    def brain_fn(prompt: str) -> dict:
+        return get_diagnosis(prompt, args.brain, stub_path, args.base_url, args.model, args.timeout)
+
+    rows = static_module.run_cases(cases, brain_fn)
+    text = static_module.results_markdown(rows, args.label)
+    write_results(Path(args.out), text)
+    summary = {
+        "cases": len(rows),
+        "file_correct": sum(1 for row in rows if row["score"]["file_correct"]),
+        "function_correct": sum(1 for row in rows if row["score"]["function_correct"]),
+        "errors": sum(1 for row in rows if row["error"]),
+    }
+    print(json.dumps(summary, indent=2))
+    print("wrote " + args.out)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="blamebench", description="Inject known bugs and measure attribution.")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -144,6 +181,24 @@ def build_parser() -> argparse.ArgumentParser:
     trainset.add_argument("--cases", default=str(TRAIN_PATH))
     trainset.add_argument("--out", default=str(TRAIN_PAIRS_PATH))
     trainset.set_defaults(func=command_make_trainset)
+
+    static_cases = sub.add_parser("static-cases", help="make cases from real bug-fix commits")
+    static_cases.add_argument("--repo", required=True)
+    static_cases.add_argument("--package", required=True, help="the library folder inside the repo, e.g. src/humanize")
+    static_cases.add_argument("--limit", type=int, default=15)
+    static_cases.add_argument("--out", default=str(CASES_PATH.parent / "static_cases.jsonl"))
+    static_cases.set_defaults(func=command_static_cases)
+
+    static_eval = sub.add_parser("static-eval", help="run one brain over the real bug cases")
+    static_eval.add_argument("--cases", default=str(CASES_PATH.parent / "static_cases.jsonl"))
+    static_eval.add_argument("--brain", default="stub", choices=["stub", "http"])
+    static_eval.add_argument("--stub", default=None)
+    static_eval.add_argument("--base-url", default=DEFAULT_BASE_URL)
+    static_eval.add_argument("--model", default=DEFAULT_MODEL)
+    static_eval.add_argument("--timeout", default=DEFAULT_TIMEOUT_S, type=int)
+    static_eval.add_argument("--label", default="real bug-fix commits")
+    static_eval.add_argument("--out", default=str(CASES_PATH.parent / "static_results.md"))
+    static_eval.set_defaults(func=command_static_eval)
     return parser
 
 

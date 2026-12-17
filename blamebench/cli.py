@@ -6,6 +6,7 @@ import argparse
 import json
 from pathlib import Path
 
+from blamebench import calibration as calibration_module
 from blamebench import cases as cases_module
 from blamebench import static_eval as static_module
 from blamebench import train as train_module
@@ -67,6 +68,21 @@ def command_split(args: argparse.Namespace) -> int:
     report = cases_module.split_report(train, held_out, args.min_eval)
     Path(args.report).write_text(report + "\n", encoding="utf-8")
     print(report)
+    return 0
+
+
+def command_calibration(args: argparse.Namespace) -> int:
+    rows = [json.loads(line) for line in Path(args.answers).read_text(encoding="utf-8").splitlines() if line.strip()]
+    if not rows:
+        print("no answers at " + args.answers)
+        return 1
+    results = [calibration_module.summary(rows, metric) for metric in ["function", "line", "category"]]
+    text = "\n\n".join(calibration_module.table_text(result) for result in results)
+    Path(args.report).parent.mkdir(parents=True, exist_ok=True)
+    Path(args.report).write_text(text + "\n", encoding="utf-8")
+    print(text)
+    calibration_module.plot_reliability(results, Path(args.figure), args.title)
+    print("wrote " + args.figure)
     return 0
 
 
@@ -199,6 +215,13 @@ def build_parser() -> argparse.ArgumentParser:
     static_eval.add_argument("--label", default="real bug-fix commits")
     static_eval.add_argument("--out", default=str(CASES_PATH.parent / "static_results.md"))
     static_eval.set_defaults(func=command_static_eval)
+
+    calibration = sub.add_parser("calibration", help="is the stated confidence worth anything")
+    calibration.add_argument("--answers", default=str(CASES_PATH.parent / "eval_answers_phase2.jsonl"))
+    calibration.add_argument("--report", default=str(CASES_PATH.parent / "calibration.md"))
+    calibration.add_argument("--figure", default="docs/calibration.png")
+    calibration.add_argument("--title", default="Stated confidence against actual accuracy")
+    calibration.set_defaults(func=command_calibration)
     return parser
 
 

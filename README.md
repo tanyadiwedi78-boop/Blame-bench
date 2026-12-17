@@ -48,6 +48,29 @@ Three kinds clear 30 eval cases and three do not. The three underpowered ones ar
 
 Two caveats sit next to these numbers, not in a footnote. File-level accuracy is not reported because all five candidates come from one module, so any answer matches the file: the task is easier than real attribution, where the file has to be found too. And these are synthetic mutations, so a model that has seen these libraries in training may have an edge; that is why the number is described as accuracy on an injected benchmark and never as proof of diagnosis.
 
+## Does the confidence it states mean anything?
+
+Calibration asks a simple question: when the model says it is 90% sure, is it right 90% of the time? The expected calibration error (ECE) is the average gap between stated confidence and actual accuracy, weighted by how many answers sit in each confidence bucket.
+
+| metric | accuracy | mean stated confidence | gap | ECE | direction |
+| --- | --- | --- | --- | --- | --- |
+| function | 0.7407 | 0.9034 | +0.1627 | 0.1627 | overconfident |
+| line number | 0.4074 | 0.9034 | +0.4960 | 0.4960 | overconfident |
+| cause category | 0.5741 | 0.9034 | +0.3294 | 0.3294 | overconfident |
+
+![stated confidence against actual accuracy](docs/calibration.png)
+
+The model is overconfident on all three, and worst on the line, which is where it is weakest. It also never says it is unsure: every one of the 162 answers states 0.80 or higher, so the whole table sits in two buckets.
+
+| confidence bucket | cases | mean stated confidence | actual accuracy (function) |
+| --- | --- | --- | --- |
+| 0.80 to 0.90 | 29 | 0.8017 | 0.4828 |
+| 0.90 to 1.00 | 133 | 0.9256 | 0.7970 |
+
+The consequence is the useful part: the stated confidence cannot be used to decide when to trust the answer. A gate that acted on answers above 0.9 confidence would act on 133 of 162 cases and be right 80% of the time, which is barely better than acting on all of them. The one real signal in it is that the 0.8 bucket is much worse than the 0.9 bucket, so the number is not pure noise, just compressed into a range that never admits doubt.
+
+Reproduce it from the committed answers with `py -m blamebench.cli calibration`, which writes `docs/calibration.md` and redraws the figure. `cases/eval_answers_phase2.jsonl` holds the 162 answers this is computed from.
+
 ## Two results that are not wins
 
 **A preregistered prompt change moved nothing.** I found that the evidence-line metric had been scored against the post-edit line, text the model never sees, and that the 0.2531 first reported was the model copying the mutated line out of the traceback. I fixed the scorer first, as its own commit, then made one prompt change requiring the model to quote the line as it appears in the source. Re-running the same 162 cases: function 0.7099 [0.6358, 0.7743], line number 0.3704 [0.2998, 0.4469], quoted text 0.1111 [0.0714, 0.1688], category 0.5494 [0.4725, 0.6240]. A paired exact test on the same cases gives p = 0.36 for function and p = 0.18 for line number. The intervals overlap heavily. That is no measurable difference, not a regression, and the rate at which the model invented a line did not move at all: 0.2716 before and after. The honest reading is that the model understood the instruction and did not comply with it, so firmer wording was not the lever.
@@ -74,6 +97,8 @@ py -m blamebench.cli split --cases cases/cases_own_repos.jsonl --seed 42 --eval-
 set GEMINI_API_KEY=your_key_here
 py -m blamebench.cli evaluate --cases data/eval.jsonl --brain http --model gemini-3.1-flash-lite --out results_own_repos.md
 ```
+
+`py -m blamebench.cli calibration` regenerates the calibration table and figure from the committed answers, with no model calls.
 
 The install gives you a `blamebench` command as well, so `blamebench split ...` and `py -m blamebench.cli split ...` are the same thing, and both work from any directory once installed. If you would rather not install anything, `py -m blamebench.cli ...` from the repo root works without it.
 

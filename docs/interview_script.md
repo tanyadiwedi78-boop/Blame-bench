@@ -28,7 +28,9 @@ Top-1 function is the headline: 74.1%, interval 66.8 to 80.2, against always-fir
 
 The line has two numbers on purpose. Right line number is 40.7%, interval 33.5 to 48.4. Quoting that line's text exactly is 13.6%, interval 9.1 to 19.7. The second is stricter and much lower, and it is the one that catches a model inventing a line.
 
-Function is the headline because it is the decision that routes a bug to a person. And I report intervals because at 162 cases a three-point move is noise, and I learned that the hard way."
+Function is the headline because it is the decision that routes a bug to a person. And I report intervals because at 162 cases a three-point move is noise, and I learned that the hard way.
+
+There is a fourth measurement I would bring up myself: calibration. When the model says it is 90% sure, it is right 80% of the time on the function and 47% on the line. Expected calibration error is 0.16 for the function, 0.50 for the line, 0.33 for the category, and every one of the 162 answers states 0.80 or higher, so the confidence number never admits doubt. That is the finding I would rather talk about than 74%, because it says you cannot use its confidence to decide when to trust it."
 
 ## 4. What did you learn from the failures?
 
@@ -37,6 +39,8 @@ Function is the headline because it is the decision that routes a bug to a perso
 The line metric was wrong. My first line number was 25.3% and it was measuring the model copying the mutated line out of the traceback, because the scorer compared the answer with text the model never sees. Checking the metric against the prompt found it. The true number is 13.6%.
 
 A prompt change moved nothing. I preregistered a change that requires the model to quote the line as it appears in the source, re-ran the same 162 cases, and got 74.1% to 71.0% on function, 40.7% to 37.0% on line number, with a paired exact test at p = 0.36 and p = 0.18. The rate at which it invented a line did not move at all. The model understood the instruction and did not follow it, so firmer wording was not the lever.
+
+It is also badly calibrated: overconfident on all three metrics, worst on the line, and it never states a confidence below 0.80. A gate that trusted high confidence would act on 133 of 162 cases and be right 80% of the time, which is barely better than acting on all of them.
 
 The repair step inherits the attribution error. I pointed my second repo at four red builds and got 0 back to green. Two failed because the model named the wrong change type, so the edit generator built the wrong family of edits. Two because the search gave up after one and three attempts. That coupling is the reason attribution matters: a wrong attribution cannot be rescued downstream."
 

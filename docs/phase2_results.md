@@ -8,13 +8,16 @@ These cases are synthetic mutations of real code, not real historical bugs. A mo
 
 ## Overall
 
-| metric | model | baseline on the same cases |
-| --- | --- | --- |
-| top-1 function | 0.7407 | always-first-candidate 0.0000, always-most-common function 0.0309, chance among five candidates 0.2 |
-| evidence line ("matches the changed line") | 0.2531 | none computed |
-| cause category | 0.5741 | always-most-common category 0.3210 |
-| change type | 0.5741 | none computed |
-| valid JSON | 1.0000 | none |
+| metric | model | 95% interval | baseline on the same cases |
+| --- | --- | --- | --- |
+| top-1 function | 0.7407 | [0.6682, 0.8021] | always-first-candidate 0.0000, always-most-common function 0.0309, chance among five candidates 0.2 |
+| line number, headline | 0.4074 | [0.3347, 0.4844] | none computed |
+| line text, strict (quoted the pre-fix line) | 0.1358 | [0.0914, 0.1971] | none computed |
+| cause category | 0.5741 | [0.4971, 0.6476] | always-most-common category 0.3210 |
+| change type | 0.5741 | [0.4971, 0.6476] | none computed |
+| valid JSON | 1.0000 | [0.9768, 1.0000] | none |
+
+The line numbers here are the corrected ones, computed after the scoring defect described in docs/phase3_analysis.md was found. The 0.2531 first reported for the line was the old rule comparing the answer with text that is not in the prompt, and it is retired.
 
 File match is not reported: every candidate in a case comes from the same module, so any answer matches the file, and the baseline is 1.0 by construction.
 

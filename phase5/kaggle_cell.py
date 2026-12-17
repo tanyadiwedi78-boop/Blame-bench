@@ -5,8 +5,9 @@
 # Gemini is not in this notebook. It is a different model, so its number is a reference row in the README,
 # never a before and after.
 #
-# Before you run: upload data/train_own.jsonl and data/eval_own.jsonl as a Kaggle dataset and add it to
-# the notebook, then set Accelerator to GPU T4 x1 and turn Internet on. Both files are committed in the repo.
+# Before you run: upload pairs.jsonl and eval_own.jsonl as one Kaggle dataset and add it to the notebook,
+# then set Accelerator to GPU T4 x1 and turn Internet on. If pairs.jsonl is missing the cell builds the
+# same 614 pairs from data/train_own.jsonl instead, so either file works.
 
 import glob
 import hashlib
@@ -26,7 +27,7 @@ OUTPUT_DIR = "/kaggle/working/blamebench-lora"
 COMPARISON = "/kaggle/working/comparison.md"
 UNTUNED_ANSWERS = "/kaggle/working/answers_untuned.jsonl"
 TUNED_ANSWERS = "/kaggle/working/answers_tuned.jsonl"
-MAX_INPUT_TOKENS = 3072
+MAX_INPUT_TOKENS = 4096
 MAX_NEW_TOKENS = 160
 EPOCHS = 2
 LEARNING_RATE = 2e-4
@@ -78,22 +79,21 @@ CAUSE_TO_CHANGE = {
 CAUSE_CATEGORIES = tuple(CAUSE_TO_CHANGE)
 EVIDENCE_PATTERN = re.compile(r"^(?P<path>.+?):(?P<line>\d+):\s*(?P<text>.*)$")
 
-def find_one(names: list) -> str:
+def find_one(names: list, required: bool = True) -> str:
     """The first uploaded file with one of these names, so the notebook does not depend on a folder name."""
     for name in names:
         hits = sorted(glob.glob("/kaggle/input/**/" + name, recursive=True))
         if hits:
             return hits[0]
-    raise SystemExit("nothing named " + " or ".join(names) + " under /kaggle/input")
+    if required:
+        raise SystemExit("nothing named " + " or ".join(names) + " under /kaggle/input")
+    return ""
 
 
 EVAL_FILE = find_one(["eval_own.jsonl", "eval.jsonl"])
-TRAIN_FILE = find_one(["train_own.jsonl", "train.jsonl"])
 print("eval cases from", EVAL_FILE)
-print("training cases from", TRAIN_FILE)
 eval_cases = [json.loads(line) for line in open(EVAL_FILE, encoding="utf-8") if line.strip()]
-train_cases = [json.loads(line) for line in open(TRAIN_FILE, encoding="utf-8") if line.strip()]
-print("eval cases", len(eval_cases), "training cases", len(train_cases))
+print("eval cases", len(eval_cases))
 if len(eval_cases) != EXPECTED_CASES:
     raise SystemExit("expected " + str(EXPECTED_CASES) + " eval cases, found " + str(len(eval_cases)))
 
@@ -156,9 +156,16 @@ def build_pair(case: dict) -> dict:
     return {"prompt": build_prompt(case), "answer": answer}
 
 
-pairs = [build_pair(case) for case in train_cases if not label_problem(case)]
-refused = len(train_cases) - len(pairs)
-print("training pairs", len(pairs), "refused", refused)
+PAIRS_FILE = find_one(["pairs.jsonl"], required=False)
+if PAIRS_FILE:
+    pairs = [json.loads(line) for line in open(PAIRS_FILE, encoding="utf-8") if line.strip()]
+    print("training pairs read from", PAIRS_FILE)
+else:
+    TRAIN_FILE = find_one(["train_own.jsonl", "train.jsonl"])
+    train_cases = [json.loads(line) for line in open(TRAIN_FILE, encoding="utf-8") if line.strip()]
+    pairs = [build_pair(case) for case in train_cases if not label_problem(case)]
+    print("training pairs built from", TRAIN_FILE, "cases", len(train_cases), "refused", len(train_cases) - len(pairs))
+print("training pairs", len(pairs))
 if len(pairs) != EXPECTED_PAIRS:
     raise SystemExit("expected " + str(EXPECTED_PAIRS) + " pairs, built " + str(len(pairs)))
 
@@ -202,6 +209,11 @@ def score_answer(answer: dict, case: dict) -> dict:
     }
 
 
+def over_limit(prompt: str) -> bool:
+    """Whether this prompt is longer than the model is allowed to read, which is printed rather than hidden."""
+    return len(tokenizer(prompt, add_special_tokens=False)["input_ids"]) > MAX_INPUT_TOKENS
+
+
 def generate(model, prompt: str) -> str:
     inputs = tokenizer(prompt, return_tensors="pt", truncation=True, max_length=MAX_INPUT_TOKENS).to("cuda")
     with torch.no_grad():
@@ -211,6 +223,8 @@ def generate(model, prompt: str) -> str:
 
 def run_eval(model, cases: list, answer_path: str) -> list:
     rows = []
+    cut = sum(1 for case in cases if over_limit(build_prompt(case)))
+    print("eval prompts cut for length:", cut, "of", len(cases))
     with open(answer_path, "w", encoding="utf-8") as handle:
         for index, case in enumerate(cases):
             text = generate(model, build_prompt(case))
@@ -246,6 +260,8 @@ def interval(rows: list, key: str) -> str:
 tokenizer = AutoTokenizer.from_pretrained(MODEL_ID)
 if tokenizer.pad_token is None:
     tokenizer.pad_token = tokenizer.eos_token
+# If a prompt ever runs past the limit, keep the end: the candidate functions matter more than the rules block.
+tokenizer.truncation_side = "left"
 model = AutoModelForCausalLM.from_pretrained(MODEL_ID, torch_dtype=torch.float16, device_map={"": 0})
 model.eval()
 print("step 1: scoring the untuned model on", len(eval_cases), "cases")
@@ -279,6 +295,8 @@ def collate(batch: list) -> dict:
 
 
 print("step 2: training the LoRA on", len(pairs), "pairs")
+cut_pairs = sum(1 for pair in pairs if over_limit(pair["prompt"]))
+print("training prompts cut for length:", cut_pairs, "of", len(pairs))
 dataset = Dataset.from_list([encode(pair) for pair in pairs])
 lora = LoraConfig(r=16, lora_alpha=32, lora_dropout=0.05, bias="none", task_type="CAUSAL_LM",
                   target_modules=["q_proj", "k_proj", "v_proj", "o_proj"])

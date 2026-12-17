@@ -21,7 +21,8 @@ Gemini is not in that table. It stays in the README as a reference row for a sec
 
 - The prompt for the first eval case hashes to the prompt the benchmark sends. If the template has drifted, the run stops, because a different question is not comparable.
 - The eval file has exactly 162 cases.
-- The trainset builds exactly 614 pairs from the committed training cases.
+- The trainset is exactly 614 pairs, whether they are read from `pairs.jsonl` or rebuilt from `data/train_own.jsonl`, where the same 618 cases give 614 pairs and 4 refusals.
+- Both runs print how many prompts had to be cut for length. The limit is 4096 tokens, above the longest prompt in the set, and if a prompt ever does run over, the cut keeps the candidate functions rather than the rules block.
 
 All three are recomputed inside the notebook from the uploaded files, not taken on trust.
 

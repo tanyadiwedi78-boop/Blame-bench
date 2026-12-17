@@ -14,7 +14,7 @@ CASE = {
 GOOD_ANSWER = {
     "cause_category": "flip_comparison",
     "suspect_function": "src/shipping.py::shipping_fee",
-    "evidence_line": "src/shipping.py:2: if weight_kg < 5:",
+    "evidence_line": "src/shipping.py:2: if weight_kg <= 5:",
     "change_type": "change_operator",
     "confidence": 0.81,
 }
@@ -41,6 +41,13 @@ def test_a_correct_answer_scores_every_field() -> None:
     assert score["category_correct"] is True
     assert score["change_type_correct"] is True
     assert score["confidence_ok"] is True
+
+
+def test_quoting_the_line_after_the_edit_does_not_count() -> None:
+    answer = dict(GOOD_ANSWER)
+    answer["evidence_line"] = "src/shipping.py:2: if weight_kg < 5:"
+    score = score_answer(answer, CASE)
+    assert score["line_correct"] is False
 
 
 def test_the_right_function_with_the_wrong_line_scores_one_of_two() -> None:

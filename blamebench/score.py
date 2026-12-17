@@ -26,7 +26,7 @@ def score_answer(answer: dict, case: dict) -> dict:
     line_ok = False
     if parsed is not None:
         path, number, text = parsed
-        line_ok = number == case["line"] and text == case["line_after"].strip()
+        line_ok = number == case["line"] and text == case["line_before"].strip()
     category_ok = answer.get("cause_category") == case["kind"]
     change_ok = answer.get("change_type") == case["change_type"]
     confidence = answer.get("confidence")

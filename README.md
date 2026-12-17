@@ -66,12 +66,16 @@ The lesson is about shape, not size: the mutation set measures attribution on th
 
 The case file is committed, so the number can be re-derived without re-running the injector.
 
+Python 3.10 or newer, nothing else. From the repo root:
+
 ```
 py -m pip install -e .
 py -m blamebench.cli split --cases cases/cases_own_repos.jsonl --seed 42 --eval-out data/eval.jsonl
 set GEMINI_API_KEY=your_key_here
 py -m blamebench.cli evaluate --cases data/eval.jsonl --brain http --model gemini-3.1-flash-lite --out results_own_repos.md
 ```
+
+The install gives you a `blamebench` command as well, so `blamebench split ...` and `py -m blamebench.cli split ...` are the same thing, and both work from any directory once installed. If you would rather not install anything, `py -m blamebench.cli ...` from the repo root works without it.
 
 `split` regenerates the exact 618/162 split from the committed case file. `evaluate` writes `results_own_repos.md` with the model id, the date and a 95% interval beside every headline number. Model fallback order, tested 17 December 2026: `gemini-3.1-flash-lite` (answers in seconds), then `gemini-3.5-flash-lite`. `gemini-3.8-flash` returned 503 and then timed out, and `gemini-2.5-flash-lite` returns 404 on the OpenAI-compatible endpoint.
 

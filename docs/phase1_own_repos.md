@@ -39,10 +39,14 @@ The two weak kinds are a generator limit, not a repo limit: `flip_comparison` an
 
 Seed 42, 80/20 by function: 84 train, 25 eval. The report in `cases/split_report_own_repos.txt` shows every kind short of the 30-eval-cases floor, by 21 to 29 cases per kind. Her own repos do not reach that floor; the floor needs more repos or a lower floor.
 
-## Known gap: the stored tracebacks are empty
+## The traceback gap, and the fix
 
-108 of the 109 cases carry a `traceback` field that holds a passing run (`. 1 passed`), not the failure, and `short_summary` says "no summary".
+The first capture was wrong: 108 of the 109 cases stored a passing run instead of the failure. The injector took the failure from a full-suite run, then re-ran only the one failing test to collect the traceback, and that test passes on its own, so the stored traceback was `. 1 passed` and the summary said "no summary".
 
-Cause: the injector records the failure from a full-suite run, then re-runs only the one failing test to collect the traceback. That single test passes on its own, so the failure depends on the full suite's ordering or on state another test leaves behind. The full-suite output that does hold the failure is discarded.
+Fixed in `blamebench/inject.py`: the case now takes the traceback block, the short summary and the exception type from the full-suite output the injector already had, and the single-test re-run is gone. A kept case now costs one suite run instead of two.
 
-The case set is still valid as a set of real mutations that break the suite, but it is not yet usable as a prompt: the brain needs the failing test's traceback. The fix is to keep the full-suite output instead of the single-test re-run, and to record that the isolated re-run passes.
+All 109 cases were re-captured with the fix. Every one of them still fails on replay, every one has a real traceback, and the exception types parse into names: TypeError 38, assertion 26, AttributeError 21, AssertionError 11, UnboundLocalError 6, ValueError 3, JSONDecodeError 2, IndexError 1, KeyError 1.
+
+## What these cases are, and are not
+
+These are synthetic mutations of real code: a real function in a real repo, edited one line at a time by a script, with the failing test kept as the ground truth. They are not real historical bugs, and a model that has seen these repos in training could have an edge, so no number from this set is described as proof that a model can diagnose real bugs.

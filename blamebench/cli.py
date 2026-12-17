@@ -85,7 +85,7 @@ def command_evaluate(args: argparse.Namespace) -> int:
     baselines = trivial_baselines(held_out)
     table = confusion_table(rows)
     specimens = pick_specimens(rows, 3)
-    text = results_markdown(summary, table, baselines, specimens, args.label)
+    text = results_markdown(summary, table, baselines, specimens, args.label, args.model)
     write_results(Path(args.out), text)
     print(json.dumps(summary, indent=2))
     print("wrote " + args.out)

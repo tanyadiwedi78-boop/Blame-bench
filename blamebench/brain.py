@@ -10,7 +10,8 @@ from pathlib import Path
 
 # Gemini's OpenAI-compatible endpoint: the default model is free of charge on the free tier.
 DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
-DEFAULT_MODEL = "gemini-3.8-flash"
+# gemini-3.8-flash answered with a 503 and then timed out on 17 Dec 2026, so the default is the lite model that answered.
+DEFAULT_MODEL = "gemini-3.1-flash-lite"
 API_KEY_VAR = "GEMINI_API_KEY"
 DEFAULT_TIMEOUT_S = 90
 DEFAULT_ENV_PATH = Path(__file__).resolve().parent.parent / ".env"

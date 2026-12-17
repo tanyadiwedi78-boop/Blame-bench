@@ -50,3 +50,11 @@ All 109 cases were re-captured with the fix. Every one of them still fails on re
 ## What these cases are, and are not
 
 These are synthetic mutations of real code: a real function in a real repo, edited one line at a time by a script, with the failing test kept as the ground truth. They are not real historical bugs, and a model that has seen these repos in training could have an edge, so no number from this set is described as proof that a model can diagnose real bugs.
+
+## Brain model, checked on 17 December 2026
+
+The repo default was `gemini-3.8-flash`. On this date it answered with HTTP 503 "high demand", then timed out twice on the same prompt (50s and 85s), so it cannot be used for a run.
+
+- Default now: `gemini-3.1-flash-lite`, which answered in about 2 to 9 seconds.
+- Fallback order, tested the same day: `gemini-3.1-flash-lite`, then `gemini-3.5-flash-lite` (answered). `gemini-2.5-flash-lite` returns 404 on the OpenAI-compatible endpoint even though it is listed, and `gemini-3.8-flash` is unavailable.
+- Every results page now prints the model id and the date, because a free-tier model can be withdrawn and the number has to stay readable later.

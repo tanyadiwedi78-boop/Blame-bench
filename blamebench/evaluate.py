@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 from pathlib import Path
 
 from blamebench.config import CAUSE_CATEGORIES
@@ -116,9 +117,13 @@ def pick_specimens(rows: list[dict], limit: int) -> list[dict]:
     return picked
 
 
-def results_markdown(summary: dict, table: list[dict], baselines: dict, specimens: list[dict], label: str) -> str:
+def results_markdown(summary: dict, table: list[dict], baselines: dict, specimens: list[dict], label: str, model_id: str) -> str:
     lines = []
     lines.append("# results: " + label)
+    lines.append("")
+    lines.append("model: " + model_id)
+    lines.append("")
+    lines.append("date: " + date.today().isoformat())
     lines.append("")
     lines.append("cases: " + str(summary["cases"]))
     lines.append("")

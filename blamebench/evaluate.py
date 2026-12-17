@@ -6,7 +6,7 @@ import math
 from datetime import date
 from pathlib import Path
 
-from blamebench.config import CAUSE_CATEGORIES
+from blamebench.config import CAUSE_CATEGORIES, INCOMPLETE_VALID_JSON
 from blamebench.prompt import build_prompt
 from blamebench.score import failed_score, score_answer
 
@@ -58,15 +58,23 @@ def accuracy(rows: list[dict], field: str) -> float:
     return round(hits / len(rows), 4)
 
 
+def answered_rows(rows: list[dict]) -> list[dict]:
+    """Only the cases the model actually answered; a failed call is not a wrong answer."""
+    return [row for row in rows if not row.get("error")]
+
+
 def summarize(rows: list[dict]) -> dict:
+    answered = answered_rows(rows)
     return {
         "cases": len(rows),
-        "top1_function": accuracy(rows, "function_correct"),
-        "line_number": accuracy(rows, "line_number_correct"),
-        "evidence_line": accuracy(rows, "line_correct"),
-        "category": accuracy(rows, "category_correct"),
-        "change_type": accuracy(rows, "change_type_correct"),
-        "valid_json": accuracy(rows, "valid_json"),
+        "answered": len(answered),
+        "failed": len(rows) - len(answered),
+        "top1_function": accuracy(answered, "function_correct"),
+        "line_number": accuracy(answered, "line_number_correct"),
+        "evidence_line": accuracy(answered, "line_correct"),
+        "category": accuracy(answered, "category_correct"),
+        "change_type": accuracy(answered, "change_type_correct"),
+        "valid_json": accuracy(answered, "valid_json"),
     }
 
 
@@ -143,9 +151,22 @@ def results_markdown(summary: dict, table: list[dict], baselines: dict, specimen
     lines.append("")
     lines.append("date: " + date.today().isoformat())
     lines.append("")
-    lines.append("cases: " + str(summary["cases"]))
+    total = summary["answered"]
+    lines.append("cases: " + str(summary["cases"]) + ", answered: " + str(summary["answered"]) + ", failed calls: " + str(summary["failed"]))
     lines.append("")
-    total = summary["cases"]
+    if summary["failed"]:
+        lines.append(
+            "**Incomplete run: " + str(summary["failed"]) + " of " + str(summary["cases"]) + " calls failed and are "
+            "excluded from every number below. Accuracy is over the " + str(summary["answered"]) + " cases that answered.**"
+        )
+        lines.append("")
+    if summary["valid_json"] < INCOMPLETE_VALID_JSON:
+        lines.append(
+            "**Valid JSON is " + str(summary["valid_json"]) + ", below " + str(INCOMPLETE_VALID_JSON) + ". The model did "
+            "not answer in the required format often enough for these numbers to mean anything; check the rate limit "
+            "and the model id before reading them.**"
+        )
+        lines.append("")
     lines.append("| metric | value | 95% interval |")
     lines.append("| --- | --- | --- |")
     lines.append("| top-1 function accuracy | " + str(summary["top1_function"]) + " | " + interval_text(round(summary["top1_function"] * total), total) + " |")

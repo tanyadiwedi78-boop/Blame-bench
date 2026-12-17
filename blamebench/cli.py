@@ -12,6 +12,9 @@ from blamebench import static_eval as static_module
 from blamebench import train as train_module
 from blamebench.brain import DEFAULT_BASE_URL, DEFAULT_MODEL, DEFAULT_TIMEOUT_S, get_diagnosis
 from blamebench.config import (
+    HTTP_BACKOFF_S,
+    HTTP_RETRIES,
+    HTTP_THROTTLE_S,
     CASES_PATH,
     EVAL_PATH,
     MAX_CASES,
@@ -94,7 +97,17 @@ def command_evaluate(args: argparse.Namespace) -> int:
     stub_path = Path(args.stub) if args.stub else None
 
     def brain_fn(prompt: str) -> dict:
-        return get_diagnosis(prompt, args.brain, stub_path, args.base_url, args.model, args.timeout)
+        return get_diagnosis(
+            prompt,
+            args.brain,
+            stub_path,
+            args.base_url,
+            args.model,
+            args.timeout,
+            retries=args.retries,
+            backoff_s=args.backoff,
+            throttle_s=args.throttle,
+        )
 
     rows = run_brain_over_cases(held_out, brain_fn)
     summary = summarize(rows)
@@ -139,7 +152,17 @@ def command_static_eval(args: argparse.Namespace) -> int:
     stub_path = Path(args.stub) if args.stub else None
 
     def brain_fn(prompt: str) -> dict:
-        return get_diagnosis(prompt, args.brain, stub_path, args.base_url, args.model, args.timeout)
+        return get_diagnosis(
+            prompt,
+            args.brain,
+            stub_path,
+            args.base_url,
+            args.model,
+            args.timeout,
+            retries=args.retries,
+            backoff_s=args.backoff,
+            throttle_s=args.throttle,
+        )
 
     rows = static_module.run_cases(cases, brain_fn)
     text = static_module.results_markdown(rows, args.label)
@@ -191,6 +214,9 @@ def build_parser() -> argparse.ArgumentParser:
     evaluate.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT_S)
     evaluate.add_argument("--label", default="stub brain")
     evaluate.add_argument("--out", default=str(CASES_PATH.parent / "results.md"))
+    evaluate.add_argument("--retries", type=int, default=HTTP_RETRIES)
+    evaluate.add_argument("--backoff", type=float, default=HTTP_BACKOFF_S)
+    evaluate.add_argument("--throttle", type=float, default=HTTP_THROTTLE_S)
     evaluate.set_defaults(func=command_evaluate)
 
     trainset = sub.add_parser("make-trainset", help="turn cases into prompt and answer pairs")

@@ -100,6 +100,8 @@ py -m blamebench.cli evaluate --cases data/eval.jsonl --brain http --model gemin
 
 `py -m blamebench.cli calibration` regenerates the calibration table and figure from the committed answers, with no model calls.
 
+`evaluate` throttles between calls (4 seconds by default), retries a rate limit or a server error with exponential backoff (4 retries, 20 seconds doubling), and never scores a failed call as a wrong answer. A failed call is counted separately and the results page says so at the top; accuracy is computed over the cases that answered, with that denominator printed. If valid JSON comes in below 0.95 the page also says the numbers do not mean anything yet, because a rate-limited run should not be able to look like a result. `--throttle`, `--retries` and `--backoff` change those defaults.
+
 The install gives you a `blamebench` command as well, so `blamebench split ...` and `py -m blamebench.cli split ...` are the same thing, and both work from any directory once installed. If you would rather not install anything, `py -m blamebench.cli ...` from the repo root works without it.
 
 `split` regenerates the exact 618/162 split from the committed case file. `evaluate` writes `results_own_repos.md` with the model id, the date and a 95% interval beside every headline number. Model fallback order, tested 17 December 2026: `gemini-3.1-flash-lite` (answers in seconds), then `gemini-3.5-flash-lite`. `gemini-3.8-flash` returned 503 and then timed out, and `gemini-2.5-flash-lite` returns 404 on the OpenAI-compatible endpoint.

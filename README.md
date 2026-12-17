@@ -108,6 +108,12 @@ The install gives you a `blamebench` command as well, so `blamebench split ...` 
 
 The fine-tune is not in this number. The trainset is built (614 prompt and answer pairs from the train split) and the LoRA run on a free Kaggle T4 is pending, so there is no fine-tuned number yet and none is quoted.
 
+When it does exist, it is a comparison of one model with itself, not of this table with that one. `phase5/kaggle_cell.py` scores the exact untuned `Qwen/Qwen2.5-1.5B-Instruct` on the same 162 eval cases first, with the benchmark's own prompt and scorer, then trains the LoRA (r=16, alpha=32, 2 epochs over the 614 pairs), then scores the adapter on those same 162 cases. Greedy decoding for both runs. Each run reports how many cases it answered and how many replies failed to parse, and the comparison also reports a paired version over only the cases both runs answered, so two different subsets are never compared as if they were one.
+
+Gemini stays out of that table. It is a different model on different weights, so its 0.7407 is a reference point for a second model doing the same task, never a before and after for the adapter. The two numbers answer different questions and are labelled that way.
+
+To run it: make a Kaggle notebook, set Accelerator to GPU T4 x1 and turn Internet on, upload `data/train_own.jsonl` and `data/eval_own.jsonl` as a dataset and add it to the notebook, paste `phase5/kaggle_cell.py` into one cell, and run it. It takes about an hour and writes `comparison.md` plus the raw answers of both runs to `/kaggle/working`. The cell stops before training if the prompt no longer matches the benchmark's prompt, if the eval file does not have 162 cases, or if the trainset does not build 614 pairs, so a silent mismatch cannot turn into a table. `docs/phase5_design.md` explains the design and what the table has to show.
+
 ## Libraries the intake gate rejected
 
 A repo only becomes a case source if it has a license, a green suite, and enough module-level functions to mutate. The gate rejected these, and that is part of why the numbers above can be trusted.

@@ -44,13 +44,17 @@ It is also badly calibrated: overconfident on all three metrics, worst on the li
 
 The repair step inherits the attribution error. I pointed my second repo at four red builds and got 0 back to green. Two failed because the model named the wrong change type, so the edit generator built the wrong family of edits. Two because the search gave up after one and three attempts. That coupling is the reason attribution matters: a wrong attribution cannot be rescued downstream."
 
-## 5. Does training help? Same split, controlled.
+## 5. Does training help? One model, before and after.
 
 "The experiment is set up and the number does not exist yet, so I will not quote one.
 
-What is ready: 614 prompt and answer pairs from the train split only, with the target line taken from the source the model is actually shown. The eval split is untouched and the seed is the same, so the comparison will be against the same 162 cases and the same three metrics, with the same intervals.
+The design changed once and the change is the interesting part. My first version compared the fine-tuned adapter against the Gemini number at the top of this page, which is a cross-model comparison: two different models on two different sets of weights. A gap there could be the training, or it could just be that one base model is better than the other. So the notebook now scores the exact untuned Qwen2.5-1.5B-Instruct on the same 162 eval cases first, trains the LoRA, then scores the adapter on those same 162 cases. Same prompt, same visible inputs, same greedy decoding, same scorer, frozen cases. Gemini stays in the README as a separate reference row, clearly labelled as a different model, and never as a before and after.
 
-What I expect, and what would change my mind: if the fine-tune does not beat 74.1% by more than the interval, the honest conclusion is that prompt and retrieval work is a better use of effort than a LoRA on 614 examples. I wrote that expectation down before running it."
+Parse failures are reported separately for each run and the accuracy columns are computed over the cases that answered. The comparison also prints a paired version over only the cases both runs answered, so an adapter that suddenly answers more cases cannot look better by being scored on a different subset.
+
+What is ready: 614 prompt and answer pairs from the train split only, with the target line taken from the source the model is actually shown. The eval split is untouched and the seed is the same.
+
+What I expect, and what would change my mind: I expect a small move, and if the adapter does not beat its own untuned run by more than the interval, the honest conclusion is that prompt and retrieval work is a better use of effort than a LoRA on 614 examples. I wrote that expectation down before running it."
 
 ## 6. Where does the human stay in the loop?
 

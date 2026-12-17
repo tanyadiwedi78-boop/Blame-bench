@@ -1,76 +1,271 @@
-# Blame-bench Phase 5: fine-tune Qwen2.5-1.5B-Instruct with a LoRA on the 614 prompt and answer pairs.
-# Paste this whole cell into a Kaggle notebook with Accelerator set to GPU T4 x1.
+# Blame-bench Phase 5: does training change this model's answers?
+#
+# The untuned Qwen2.5-1.5B-Instruct is scored first, then trained with a LoRA, then scored again.
+# Both runs get the same 162 eval cases, the same prompt text, the same greedy decoding and the same scorer.
+# Gemini is not in this notebook. It is a different model, so its number is a reference row in the README,
+# never a before and after.
+#
+# Before you run: upload data/train_own.jsonl and data/eval_own.jsonl as a Kaggle dataset and add it to
+# the notebook, then set Accelerator to GPU T4 x1 and turn Internet on. Both files are committed in the repo.
 
 import glob
+import hashlib
 import json
+import math
 import os
+import re
+from datetime import date
 
 import torch
 from datasets import Dataset
 from peft import LoraConfig, get_peft_model
 from transformers import AutoModelForCausalLM, AutoTokenizer, Trainer, TrainingArguments
 
-# The dataset you uploaded, found automatically so the path cannot be wrong.
-DATA_FILE = sorted(glob.glob("/kaggle/input/**/pairs.jsonl", recursive=True))[0]
-OUTPUT_DIR = "/kaggle/working/blamebench-lora"
 MODEL_ID = "Qwen/Qwen2.5-1.5B-Instruct"
-MAX_LENGTH = 3072
+OUTPUT_DIR = "/kaggle/working/blamebench-lora"
+COMPARISON = "/kaggle/working/comparison.md"
+UNTUNED_ANSWERS = "/kaggle/working/answers_untuned.jsonl"
+TUNED_ANSWERS = "/kaggle/working/answers_tuned.jsonl"
+MAX_INPUT_TOKENS = 3072
+MAX_NEW_TOKENS = 160
 EPOCHS = 2
 LEARNING_RATE = 2e-4
 BATCH_SIZE = 1
 GRAD_ACCUM = 8
+EXPECTED_CASES = 162
+EXPECTED_PAIRS = 614
+# The prompt the benchmark itself sends. If this hash moves, the notebook is asking a different question.
+PROMPT_SHA256 = "f86082d55084f98f416312f8c38bc1b2b48969d097e247b092a5b347fb3cafb0"
 
-print("reading", DATA_FILE)
-rows = [json.loads(line) for line in open(DATA_FILE, encoding="utf-8") if line.strip()]
-print("pairs", len(rows))
+PROMPT_TEMPLATE = """You name the cause of one failing Python test.
+
+A single small edit was made to one function in this repository. Name that function, the exact line that carries the evidence, the kind of cause, and the kind of change that repairs it. You never write the patch.
+
+RULES:
+1. Answer with one JSON object and nothing else. No sentence before it, no sentence after it.
+2. Use exactly these keys: cause_category, suspect_function, evidence_line, change_type, confidence.
+3. cause_category is one of: flip_comparison, swap_operator, wrong_variable, wrong_constant, invert_condition, remove_return.
+4. change_type is one of: change_operator, swap_names, change_constant, invert_condition, restore_return.
+5. suspect_function is the repo path, two colons, then the function name.
+6. evidence_line is the path, a colon, the line number, a colon, then the source text of that line with the leading spaces removed.
+7. Copy that line exactly as it appears in the CANDIDATE FUNCTIONS block. Do not correct it, do not reformat it, and do not write the version you would have written. The candidates show the code as it is now, and the evidence line must be a line that exists in that text.
+8. When the cause is a wrong operator, constant or variable, quote the line that holds the wrong part, not the line that would replace it.
+9. Choose the function from the candidate list below. Never name a function that is not in it.
+10. confidence is a number from 0.0 to 1.0.
+11. Never guess a line number you did not read in a candidate.
+
+FAILING TEST:
+<FAILING_TEST>
+
+TEST OUTPUT:
+<SHORT_SUMMARY>
+
+TRACEBACK:
+<TRACEBACK>
+
+CANDIDATE FUNCTIONS:
+<CANDIDATES>
+"""
+
+CAUSE_TO_CHANGE = {
+    "flip_comparison": "change_operator",
+    "swap_operator": "change_operator",
+    "wrong_variable": "swap_names",
+    "wrong_constant": "change_constant",
+    "invert_condition": "invert_condition",
+    "remove_return": "restore_return",
+}
+CAUSE_CATEGORIES = tuple(CAUSE_TO_CHANGE)
+EVIDENCE_PATTERN = re.compile(r"^(?P<path>.+?):(?P<line>\d+):\s*(?P<text>.*)$")
+
+def find_one(names: list) -> str:
+    """The first uploaded file with one of these names, so the notebook does not depend on a folder name."""
+    for name in names:
+        hits = sorted(glob.glob("/kaggle/input/**/" + name, recursive=True))
+        if hits:
+            return hits[0]
+    raise SystemExit("nothing named " + " or ".join(names) + " under /kaggle/input")
+
+
+EVAL_FILE = find_one(["eval_own.jsonl", "eval.jsonl"])
+TRAIN_FILE = find_one(["train_own.jsonl", "train.jsonl"])
+print("eval cases from", EVAL_FILE)
+print("training cases from", TRAIN_FILE)
+eval_cases = [json.loads(line) for line in open(EVAL_FILE, encoding="utf-8") if line.strip()]
+train_cases = [json.loads(line) for line in open(TRAIN_FILE, encoding="utf-8") if line.strip()]
+print("eval cases", len(eval_cases), "training cases", len(train_cases))
+if len(eval_cases) != EXPECTED_CASES:
+    raise SystemExit("expected " + str(EXPECTED_CASES) + " eval cases, found " + str(len(eval_cases)))
+
+
+def format_candidates(candidates: list) -> str:
+    blocks = []
+    for candidate in candidates:
+        header = "--- " + candidate["path"] + "::" + candidate["name"]
+        header = header + " (lines " + str(candidate["lineno"]) + " to " + str(candidate["end_lineno"]) + ")"
+        blocks.append(header + "\n" + candidate["source"])
+    return "\n\n".join(blocks)
+
+
+def build_prompt(case: dict) -> str:
+    text = PROMPT_TEMPLATE
+    text = text.replace("<FAILING_TEST>", case["failing_test"])
+    text = text.replace("<SHORT_SUMMARY>", case["short_summary"].strip())
+    text = text.replace("<TRACEBACK>", case["traceback"].strip())
+    text = text.replace("<CANDIDATES>", format_candidates(case["candidates"]))
+    return text
+
+
+first_prompt_hash = hashlib.sha256(build_prompt(eval_cases[0]).encode("utf-8")).hexdigest()
+print("prompt hash of case 1:", first_prompt_hash)
+if first_prompt_hash != PROMPT_SHA256:
+    raise SystemExit("the prompt no longer matches the benchmark's prompt, so this run would not be comparable")
+
+
+def label_problem(case: dict) -> str:
+    kind = case.get("kind")
+    if kind not in CAUSE_CATEGORIES:
+        return "kind is not one of the six"
+    if case.get("change_type") != CAUSE_TO_CHANGE[kind]:
+        return "change_type does not match the kind"
+    if not case.get("module") or not case.get("function"):
+        return "no module or function"
+    line = case.get("line")
+    if not isinstance(line, int) or line < 1:
+        return "no line number"
+    line_before = str(case.get("line_before", "")).strip()
+    if not line_before:
+        return "no line_before text"
+    if line_before == str(case.get("line_after", "")).strip():
+        return "the visible line did not change"
+    if not case.get("candidates"):
+        return "no candidate functions"
+    if not case.get("failing_test") or not case.get("traceback"):
+        return "no failing test or traceback"
+    return ""
+
+
+def build_pair(case: dict) -> dict:
+    answer = {
+        "cause_category": case["kind"],
+        "suspect_function": case["module"] + "::" + case["function"],
+        "evidence_line": case["module"] + ":" + str(case["line"]) + ": " + case["line_before"].strip(),
+        "change_type": case["change_type"],
+        "confidence": 1.0,
+    }
+    return {"prompt": build_prompt(case), "answer": answer}
+
+
+pairs = [build_pair(case) for case in train_cases if not label_problem(case)]
+refused = len(train_cases) - len(pairs)
+print("training pairs", len(pairs), "refused", refused)
+if len(pairs) != EXPECTED_PAIRS:
+    raise SystemExit("expected " + str(EXPECTED_PAIRS) + " pairs, built " + str(len(pairs)))
+
+
+def parse_answer(text: str) -> dict:
+    cleaned = text.strip()
+    if cleaned.startswith("```"):
+        rows = cleaned.splitlines()[1:]
+        if rows and rows[-1].strip().startswith("```"):
+            rows = rows[:-1]
+        cleaned = "\n".join(rows).strip()
+    start = cleaned.find("{")
+    end = cleaned.rfind("}")
+    if start < 0 or end <= start:
+        return {}
+    try:
+        answer = json.loads(cleaned[start:end + 1])
+    except json.JSONDecodeError:
+        return {}
+    return answer if isinstance(answer, dict) else {}
+
+
+def score_answer(answer: dict, case: dict) -> dict:
+    function_ok = str(answer.get("suspect_function", "")).strip() == case["module"] + "::" + case["function"]
+    number_ok = False
+    line_ok = False
+    match = EVIDENCE_PATTERN.match(str(answer.get("evidence_line", "")).strip())
+    if match is not None:
+        number_ok = int(match.group("line")) == case["line"]
+        line_ok = number_ok and match.group("text").strip() == case["line_before"].strip()
+    confidence = answer.get("confidence")
+    confidence_ok = isinstance(confidence, (int, float)) and 0.0 <= float(confidence) <= 1.0
+    return {
+        "valid_json": bool(answer),
+        "function_correct": function_ok,
+        "line_number_correct": number_ok,
+        "line_correct": line_ok,
+        "category_correct": answer.get("cause_category") == case["kind"],
+        "change_type_correct": answer.get("change_type") == case["change_type"],
+        "confidence_ok": confidence_ok,
+    }
+
+
+def generate(model, prompt: str) -> str:
+    inputs = tokenizer(prompt, return_tensors="pt", truncation=True, max_length=MAX_INPUT_TOKENS).to("cuda")
+    with torch.no_grad():
+        out = model.generate(**inputs, max_new_tokens=MAX_NEW_TOKENS, do_sample=False)
+    return tokenizer.decode(out[0][inputs["input_ids"].shape[1]:], skip_special_tokens=True)
+
+
+def run_eval(model, cases: list, answer_path: str) -> list:
+    rows = []
+    with open(answer_path, "w", encoding="utf-8") as handle:
+        for index, case in enumerate(cases):
+            text = generate(model, build_prompt(case))
+            answer = parse_answer(text)
+            row = {"i": index, "case": case["module"] + "::" + case["function"], "answer": answer,
+                   "score": score_answer(answer, case), "reply": text[:300]}
+            rows.append(row)
+            handle.write(json.dumps(row, sort_keys=True) + "\n")
+            if (index + 1) % 20 == 0:
+                print("scored", index + 1, "of", len(cases))
+    return rows
+
+
+def rate(rows: list, key: str) -> float:
+    if not rows:
+        return 0.0
+    return round(sum(1 for row in rows if row["score"].get(key)) / len(rows), 4)
+
+
+def interval(rows: list, key: str) -> str:
+    total = len(rows)
+    if not total:
+        return "n/a"
+    hits = sum(1 for row in rows if row["score"].get(key))
+    z = 1.96
+    p = hits / total
+    spread = 1 + z * z / total
+    centre = (p + z * z / (2 * total)) / spread
+    half = z * math.sqrt(p * (1 - p) / total + z * z / (4 * total * total)) / spread
+    return "[" + str(round(centre - half, 4)) + ", " + str(round(centre + half, 4)) + "]"
+
 
 tokenizer = AutoTokenizer.from_pretrained(MODEL_ID)
 if tokenizer.pad_token is None:
     tokenizer.pad_token = tokenizer.eos_token
+model = AutoModelForCausalLM.from_pretrained(MODEL_ID, torch_dtype=torch.float16, device_map={"": 0})
+model.eval()
+print("step 1: scoring the untuned model on", len(eval_cases), "cases")
+untuned = run_eval(model, eval_cases, UNTUNED_ANSWERS)
+untuned_answered = sum(1 for row in untuned if row["answer"])
+print("untuned answered", untuned_answered, "parse failures", len(untuned) - untuned_answered)
+if untuned_answered < len(untuned) // 2:
+    print("WARNING: more than half the replies did not parse. Read the replies in", UNTUNED_ANSWERS, "before trusting anything below.")
 
 
-def to_text(row: dict) -> tuple:
-    """The prompt the model will see, then the answer it should learn to write."""
-    answer = json.dumps(row["answer"], ensure_ascii=False)
-    return row["prompt"], answer
-
-
-def encode(row: dict) -> dict:
-    """Tokenize the prompt and the answer, and mask the prompt out of the loss."""
-    prompt, answer = to_text(row)
-    prompt_ids = tokenizer(prompt + "\n\n", add_special_tokens=False)["input_ids"]
-    answer_ids = tokenizer(answer + tokenizer.eos_token, add_special_tokens=False)["input_ids"]
-    room = MAX_LENGTH - len(answer_ids)
-    # A few long prompts are cut from the front, so the candidate functions at the end survive.
+def encode(pair: dict) -> dict:
+    prompt_ids = tokenizer(pair["prompt"] + "\n\n", add_special_tokens=False)["input_ids"]
+    answer_ids = tokenizer(json.dumps(pair["answer"], ensure_ascii=False) + tokenizer.eos_token, add_special_tokens=False)["input_ids"]
+    room = MAX_INPUT_TOKENS - len(answer_ids)
     if len(prompt_ids) > room:
         prompt_ids = prompt_ids[-room:]
-    input_ids = prompt_ids + answer_ids
-    labels = [-100] * len(prompt_ids) + answer_ids
-    return {"input_ids": input_ids, "labels": labels}
-
-
-encoded = [encode(row) for row in rows]
-dataset = Dataset.from_list(encoded)
-print("tokenized", len(dataset))
-print("longest row in tokens", max(len(item["input_ids"]) for item in encoded))
-
-model = AutoModelForCausalLM.from_pretrained(MODEL_ID, torch_dtype=torch.float16, device_map={"": 0})
-model.config.use_cache = False
-
-lora = LoraConfig(
-    r=16,
-    lora_alpha=32,
-    lora_dropout=0.05,
-    bias="none",
-    task_type="CAUSAL_LM",
-    target_modules=["q_proj", "k_proj", "v_proj", "o_proj"],
-)
-model = get_peft_model(model, lora)
-model.print_trainable_parameters()
+    return {"input_ids": prompt_ids + answer_ids, "labels": [-100] * len(prompt_ids) + answer_ids}
 
 
 def collate(batch: list) -> dict:
-    """Pad a batch of variable length rows to the longest one in it."""
     width = max(len(item["input_ids"]) for item in batch)
     input_ids = []
     labels = []
@@ -80,41 +275,70 @@ def collate(batch: list) -> dict:
         input_ids.append(item["input_ids"] + [tokenizer.pad_token_id] * pad)
         labels.append(item["labels"] + [-100] * pad)
         attention.append([1] * len(item["input_ids"]) + [0] * pad)
-    return {
-        "input_ids": torch.tensor(input_ids),
-        "labels": torch.tensor(labels),
-        "attention_mask": torch.tensor(attention),
-    }
+    return {"input_ids": torch.tensor(input_ids), "labels": torch.tensor(labels), "attention_mask": torch.tensor(attention)}
 
 
-args = TrainingArguments(
-    output_dir=OUTPUT_DIR,
-    num_train_epochs=EPOCHS,
-    per_device_train_batch_size=BATCH_SIZE,
-    gradient_accumulation_steps=GRAD_ACCUM,
-    learning_rate=LEARNING_RATE,
-    logging_steps=10,
-    save_strategy="no",
-    fp16=True,
-    report_to="none",
-)
-
-trainer = Trainer(model=model, args=args, train_dataset=dataset, data_collator=collate)
+print("step 2: training the LoRA on", len(pairs), "pairs")
+dataset = Dataset.from_list([encode(pair) for pair in pairs])
+lora = LoraConfig(r=16, lora_alpha=32, lora_dropout=0.05, bias="none", task_type="CAUSAL_LM",
+                  target_modules=["q_proj", "k_proj", "v_proj", "o_proj"])
+tuned_model = get_peft_model(model, lora)
+tuned_model.print_trainable_parameters()
+args = TrainingArguments(output_dir=OUTPUT_DIR, num_train_epochs=EPOCHS, per_device_train_batch_size=BATCH_SIZE,
+                         gradient_accumulation_steps=GRAD_ACCUM, learning_rate=LEARNING_RATE, logging_steps=10,
+                         save_strategy="no", fp16=True, report_to="none")
+trainer = Trainer(model=tuned_model, args=args, train_dataset=dataset, data_collator=collate)
 trainer.train()
-
-model.save_pretrained(OUTPUT_DIR)
+tuned_model.save_pretrained(OUTPUT_DIR)
 tokenizer.save_pretrained(OUTPUT_DIR)
-print("adapter written to", OUTPUT_DIR)
-print("files", os.listdir(OUTPUT_DIR))
+print("adapter written to", OUTPUT_DIR, sorted(os.listdir(OUTPUT_DIR)))
 
-# One generation, so she can see it answering before she downloads anything.
-model.eval()
-sample_prompt = rows[0]["prompt"]
-inputs = tokenizer(sample_prompt + "\n\n", return_tensors="pt").to("cuda")
-with torch.no_grad():
-    out = model.generate(**inputs, max_new_tokens=120, do_sample=False)
-text = tokenizer.decode(out[0][inputs["input_ids"].shape[1]:], skip_special_tokens=True)
-print("--- sample generation ---")
+tuned_model.eval()
+print("step 3: scoring the adapter on the same", len(eval_cases), "cases")
+tuned = run_eval(tuned_model, eval_cases, TUNED_ANSWERS)
+tuned_answered = sum(1 for row in tuned if row["answer"])
+print("adapter answered", tuned_answered, "parse failures", len(tuned) - tuned_answered)
+
+# Cases both runs answered, so the comparison is never two different subsets.
+paired = [(left, right) for left, right in zip(untuned, tuned) if left["answer"] and right["answer"]]
+untuned_paired = [item[0] for item in paired]
+tuned_paired = [item[1] for item in paired]
+
+lines = []
+lines.append("# Phase 5: the same model before and after training")
+lines.append("")
+lines.append("Model " + MODEL_ID + ", scored on " + date.today().isoformat() + ". LoRA r=16, alpha=32, "
+             + str(EPOCHS) + " epochs over " + str(len(pairs)) + " training pairs. Greedy decoding, "
+             + str(MAX_NEW_TOKENS) + " new tokens, the benchmark's own prompt and scorer for both runs.")
+lines.append("")
+lines.append("Every case the model was asked, with parse failures counted separately:")
+lines.append("")
+lines.append("| run | cases asked | answered | parse failures | top-1 function | right line number | cause category |")
+lines.append("| --- | --- | --- | --- | --- | --- | --- |")
+for label, rows in [("untuned", untuned), ("fine-tuned", tuned)]:
+    answered = [row for row in rows if row["answer"]]
+    lines.append("| " + label + " | " + str(len(rows)) + " | " + str(len(answered)) + " | " + str(len(rows) - len(answered))
+                 + " | " + str(rate(answered, "function_correct")) + " " + interval(answered, "function_correct")
+                 + " | " + str(rate(answered, "line_number_correct")) + " " + interval(answered, "line_number_correct")
+                 + " | " + str(rate(answered, "category_correct")) + " " + interval(answered, "category_correct") + " |")
+lines.append("")
+lines.append("Cases both runs answered: " + str(len(paired)) + " of " + str(len(eval_cases)) + ".")
+lines.append("")
+lines.append("| run | cases | top-1 function | right line number | cause category |")
+lines.append("| --- | --- | --- | --- | --- |")
+for label, rows in [("untuned", untuned_paired), ("fine-tuned", tuned_paired)]:
+    lines.append("| " + label + " | " + str(len(rows)) + " | " + str(rate(rows, "function_correct")) + " "
+                 + interval(rows, "function_correct") + " | " + str(rate(rows, "line_number_correct")) + " "
+                 + interval(rows, "line_number_correct") + " | " + str(rate(rows, "category_correct")) + " "
+                 + interval(rows, "category_correct") + " |")
+lines.append("")
+lines.append("95% Wilson intervals. Parse failures are left out of the accuracy columns and stated on their own, "
+             "because a reply that never parsed is not a wrong answer.")
+lines.append("")
+lines.append("Gemini is not in this table. It is a different model on different weights, so its number is a "
+             "reference row in the README, not a before and after for this adapter.")
+text = "\n".join(lines)
+open(COMPARISON, "w", encoding="utf-8").write(text + "\n")
+print("")
 print(text)
-print("--- the target answer was ---")
-print(json.dumps(rows[0]["answer"], ensure_ascii=False))
+print("wrote", COMPARISON, UNTUNED_ANSWERS, TUNED_ANSWERS)

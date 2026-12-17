@@ -28,11 +28,11 @@ def label_problem(case: dict) -> str:
     line = case.get("line")
     if not isinstance(line, int) or line < 1:
         return "no line number"
-    line_after = str(case.get("line_after", "")).strip()
-    if not line_after:
-        return "no line_after text"
-    if line_after == str(case.get("line_before", "")).strip():
-        return "line_after is the same as line_before"
+    line_before = str(case.get("line_before", "")).strip()
+    if not line_before:
+        return "no line_before text"
+    if line_before == str(case.get("line_after", "")).strip():
+        return "the visible line did not change"
     if not case.get("candidates"):
         return "no candidate functions"
     if not case.get("failing_test") or not case.get("traceback"):
@@ -45,7 +45,7 @@ def build_label(case: dict) -> dict:
     return {
         "cause_category": case["kind"],
         "suspect_function": case["module"] + "::" + case["function"],
-        "evidence_line": case["module"] + ":" + str(case["line"]) + ": " + case["line_after"].strip(),
+        "evidence_line": case["module"] + ":" + str(case["line"]) + ": " + case["line_before"].strip(),
         "change_type": case["change_type"],
         "confidence": CONFIDENCE_WHEN_KNOWN,
     }

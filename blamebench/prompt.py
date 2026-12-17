@@ -12,10 +12,12 @@ RULES:
 3. cause_category is one of: flip_comparison, swap_operator, wrong_variable, wrong_constant, invert_condition, remove_return.
 4. change_type is one of: change_operator, swap_names, change_constant, invert_condition, restore_return.
 5. suspect_function is the repo path, two colons, then the function name.
-6. evidence_line is the path, a colon, the line number, a colon, then the source text on that line with the leading spaces removed.
-7. Choose the function from the candidate list below. Never name a function that is not in it.
-8. confidence is a number from 0.0 to 1.0.
-9. Never guess a line number you did not read in a candidate.
+6. evidence_line is the path, a colon, the line number, a colon, then the source text of that line with the leading spaces removed.
+7. Copy that line exactly as it appears in the CANDIDATE FUNCTIONS block. Do not correct it, do not reformat it, and do not write the version you would have written. The candidates show the code as it is now, and the evidence line must be a line that exists in that text.
+8. When the cause is a wrong operator, constant or variable, quote the line that holds the wrong part, not the line that would replace it.
+9. Choose the function from the candidate list below. Never name a function that is not in it.
+10. confidence is a number from 0.0 to 1.0.
+11. Never guess a line number you did not read in a candidate.
 
 FAILING TEST:
 <FAILING_TEST>

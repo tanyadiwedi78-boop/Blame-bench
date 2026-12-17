@@ -1,0 +1,27 @@
+{
+  "approved": null,
+  "candidates_retrieved": 0,
+  "candidates_tried": 0,
+  "commit": "unknown",
+  "diagnosis": {},
+  "failing_test": "",
+  "outcome": "refused: the working tree is dirty",
+  "patch": {},
+  "repo": "/tmp/p1/p4/tabulate_broken",
+  "sandbox": {
+    "isolation": "none",
+    "mode": "temp-copy",
+    "timed_out": null,
+    "timeout_seconds": 120
+  },
+  "started_at": "2026-12-17T07:15:28+00:00",
+  "tests_after": {
+    "failed": null,
+    "passed": null
+  },
+  "tests_before": {
+    "failed": null,
+    "passed": null
+  },
+  "wall_seconds": 0.0
+}

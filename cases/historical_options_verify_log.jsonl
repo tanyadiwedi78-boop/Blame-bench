@@ -1,0 +1,71 @@
+{"sha": "e6a24aa", "built": false, "why": "hunk does not pair lines"}
+{"sha": "8014ec6", "built": false, "why": "hunk does not pair lines"}
+{"sha": "3aa568c", "built": false, "why": "no failing test when the whole fix was reverted"}
+{"sha": "5373ebf", "built": false, "why": "hunk does not pair lines"}
+{"sha": "032dc0d", "built": false, "why": "hunk does not pair lines"}
+{"sha": "058f022", "built": false, "why": "hunk does not pair lines"}
+{"sha": "87a9a4e", "built": false, "why": "changed line is not inside a 4-60 line function"}
+{"sha": "886e2ed", "built": false, "why": "tests not green at the commit"}
+{"sha": "d29909b", "built": false, "why": "tests not green at the commit"}
+{"sha": "cf45298", "built": false, "why": "tests not green at the commit"}
+{"sha": "1f49977", "built": false, "why": "not exactly one breaking line (0 of 1)"}
+{"sha": "f99343a", "built": false, "why": "hunk does not pair lines"}
+{"sha": "049d7d9", "built": false, "why": "hunk does not pair lines"}
+{"sha": "4e97640", "built": false, "why": "not exactly one breaking line (0 of 1)"}
+{"sha": "0655054", "built": false, "why": "hunk does not pair lines"}
+{"sha": "d27d366", "built": false, "why": "tests not green at the commit"}
+{"sha": "d19c2fb", "built": false, "why": "tests not green at the commit"}
+{"sha": "36fb308", "built": false, "why": "hunk does not pair lines"}
+{"sha": "b1ed1fd", "built": false, "why": "changed line is not inside a 4-60 line function"}
+{"sha": "0978de5", "built": false, "why": "hunk does not pair lines"}
+{"sha": "af40a32", "built": false, "why": "hunk does not pair lines"}
+{"sha": "e52c5ba", "built": false, "why": "hunk does not pair lines"}
+{"sha": "20c6370", "built": false, "why": "hunk does not pair lines"}
+{"sha": "6c48142", "built": false, "why": "hunk does not pair lines"}
+{"sha": "6270b5e", "built": false, "why": "changed line is not inside a 4-60 line function"}
+{"sha": "1e6c795", "built": false, "why": "no failing test when the whole fix was reverted"}
+{"sha": "f387b64", "built": false, "why": "changed line is not inside a 4-60 line function"}
+{"sha": "d885f05", "built": false, "why": "changed line is not inside a 4-60 line function"}
+{"sha": "40fffc5", "built": false, "why": "changed line is not inside a 4-60 line function"}
+{"sha": "3fe7b94", "built": false, "why": "changed line is not inside a 4-60 line function"}
+{"sha": "4e5faa3", "built": false, "why": "hunk does not pair lines"}
+{"sha": "73e22c9", "built": false, "why": "hunk does not pair lines"}
+{"sha": "5eb6cc0", "built": false, "why": "hunk does not pair lines"}
+{"sha": "f5f5cd8", "built": false, "why": "changed line is not inside a 4-60 line function"}
+{"sha": "ec1ff9f", "built": false, "why": "changed line is not inside a 4-60 line function"}
+{"sha": "c1c25da", "built": false, "why": "changed line is not inside a 4-60 line function"}
+{"sha": "f1034b0", "built": false, "why": "hunk does not pair lines"}
+{"sha": "eb65901", "built": false, "why": "changed line is not inside a 4-60 line function"}
+{"sha": "99dec84", "built": false, "why": "changed line is not inside a 4-60 line function"}
+{"sha": "ead236e", "built": false, "why": "hunk does not pair lines"}
+{"sha": "1e61524", "built": false, "why": "hunk does not pair lines"}
+{"sha": "55dfe50", "built": false, "why": "changed line is not inside a 4-60 line function"}
+{"sha": "ebc7a8f", "built": false, "why": "hunk does not pair lines"}
+{"sha": "d0a284f", "built": false, "why": "hunk does not pair lines"}
+{"sha": "609cabe", "built": false, "why": "hunk does not pair lines"}
+{"sha": "4aa77cd", "built": false, "why": "changed line is not inside a 4-60 line function"}
+{"sha": "766b554", "built": false, "why": "no failing test when the whole fix was reverted"}
+{"sha": "8a2a93d", "built": false, "why": "changed line is not inside a 4-60 line function"}
+{"sha": "f9c4f30", "built": false, "why": "tests not green at the commit"}
+{"sha": "b4697c1", "built": false, "why": "tests not green at the commit"}
+{"sha": "6cac49c", "built": false, "why": "tests not green at the commit"}
+{"sha": "4815fc8", "built": false, "why": "tests not green at the commit"}
+{"sha": "c2b04b4", "built": false, "why": "tests not green at the commit"}
+{"sha": "93185b2", "built": false, "why": "tests not green at the commit"}
+{"sha": "8ba3a7f", "built": false, "why": "tests not green at the commit"}
+{"sha": "16a258e", "built": false, "why": "tests not green at the commit"}
+{"sha": "754afdd", "built": false, "why": "tests not green at the commit"}
+{"sha": "64e6430", "built": false, "why": "tests not green at the commit"}
+{"sha": "4457dec", "built": false, "why": "tests not green at the commit"}
+{"sha": "0a20b37", "built": false, "why": "tests not green at the commit"}
+{"sha": "d2eba03", "built": false, "why": "hunk does not pair lines"}
+{"sha": "05e88d2", "built": false, "why": "hunk does not pair lines"}
+{"sha": "1707234", "built": false, "why": "not exactly one breaking line (0 of 1)"}
+{"sha": "3f0757e", "built": false, "why": "hunk does not pair lines"}
+{"sha": "38d345b", "built": false, "why": "changed line is not inside a 4-60 line function"}
+{"sha": "adc5630", "built": false, "why": "hunk does not pair lines"}
+{"sha": "cd32c62", "built": false, "why": "not exactly one breaking line (0 of 1)"}
+{"sha": "ecb2a1d", "built": false, "why": "no failing test when the whole fix was reverted"}
+{"sha": "293ff59", "built": false, "why": "hunk does not pair lines"}
+{"sha": "0e714f1", "built": false, "why": "tests not green at the commit"}
+{"sha": "ee2de9f", "built": false, "why": "tests not green at the commit"}

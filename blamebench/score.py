@@ -24,9 +24,11 @@ def score_answer(answer: dict, case: dict) -> dict:
     function_ok = str(answer.get("suspect_function", "")).strip() == expected_function(case)
     parsed = parse_evidence_line(answer.get("evidence_line", ""))
     line_ok = False
+    number_ok = False
     if parsed is not None:
         path, number, text = parsed
-        line_ok = number == case["line"] and text == case["line_before"].strip()
+        number_ok = number == case["line"]
+        line_ok = number_ok and text == case["line_before"].strip()
     category_ok = answer.get("cause_category") == case["kind"]
     change_ok = answer.get("change_type") == case["change_type"]
     confidence = answer.get("confidence")
@@ -34,6 +36,7 @@ def score_answer(answer: dict, case: dict) -> dict:
     return {
         "valid_json": True,
         "function_correct": function_ok,
+        "line_number_correct": number_ok,
         "line_correct": line_ok,
         "category_correct": category_ok,
         "change_type_correct": change_ok,
@@ -46,6 +49,7 @@ def failed_score() -> dict:
     return {
         "valid_json": False,
         "function_correct": False,
+        "line_number_correct": False,
         "line_correct": False,
         "category_correct": False,
         "change_type_correct": False,

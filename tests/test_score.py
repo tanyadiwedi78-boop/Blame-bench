@@ -50,6 +50,14 @@ def test_quoting_the_line_after_the_edit_does_not_count() -> None:
     assert score["line_correct"] is False
 
 
+def test_the_right_line_number_with_invented_text_still_counts_as_the_number() -> None:
+    answer = dict(GOOD_ANSWER)
+    answer["evidence_line"] = "src/shipping.py:2: if weight_kg < 5:"
+    score = score_answer(answer, CASE)
+    assert score["line_number_correct"] is True
+    assert score["line_correct"] is False
+
+
 def test_the_right_function_with_the_wrong_line_scores_one_of_two() -> None:
     answer = dict(GOOD_ANSWER)
     answer["evidence_line"] = "src/shipping.py:9: return base"

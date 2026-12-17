@@ -62,6 +62,7 @@ def summarize(rows: list[dict]) -> dict:
     return {
         "cases": len(rows),
         "top1_function": accuracy(rows, "function_correct"),
+        "line_number": accuracy(rows, "line_number_correct"),
         "evidence_line": accuracy(rows, "line_correct"),
         "category": accuracy(rows, "category_correct"),
         "change_type": accuracy(rows, "change_type_correct"),
@@ -148,7 +149,8 @@ def results_markdown(summary: dict, table: list[dict], baselines: dict, specimen
     lines.append("| metric | value | 95% interval |")
     lines.append("| --- | --- | --- |")
     lines.append("| top-1 function accuracy | " + str(summary["top1_function"]) + " | " + interval_text(round(summary["top1_function"] * total), total) + " |")
-    lines.append("| evidence line accuracy | " + str(summary["evidence_line"]) + " | " + interval_text(round(summary["evidence_line"] * total), total) + " |")
+    lines.append("| line number accuracy (headline) | " + str(summary["line_number"]) + " | " + interval_text(round(summary["line_number"] * total), total) + " |")
+    lines.append("| evidence line accuracy, quoted text exactly | " + str(summary["evidence_line"]) + " | " + interval_text(round(summary["evidence_line"] * total), total) + " |")
     lines.append("| category accuracy | " + str(summary["category"]) + " | " + interval_text(round(summary["category"] * total), total) + " |")
     lines.append("| change type accuracy | " + str(summary["change_type"]) + " | " + interval_text(round(summary["change_type"] * total), total) + " |")
     lines.append("| valid JSON | " + str(summary["valid_json"]) + " | " + interval_text(round(summary["valid_json"] * total), total) + " |")

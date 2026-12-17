@@ -9,7 +9,8 @@ cases: 162
 | metric | value | 95% interval |
 | --- | --- | --- |
 | top-1 function accuracy | 0.7099 | [0.6358, 0.7743] |
-| evidence line accuracy | 0.1111 | [0.0714, 0.1688] |
+| line number accuracy (headline) | 0.3704 | [0.2998, 0.4469] |
+| evidence line accuracy, quoted text exactly | 0.1111 | [0.0714, 0.1688] |
 | category accuracy | 0.5494 | [0.4725, 0.624] |
 | change type accuracy | 0.5494 | [0.4725, 0.624] |
 | valid JSON | 1.0 | [0.9768, 1.0] |

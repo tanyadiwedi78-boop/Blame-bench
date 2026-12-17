@@ -1,5 +1,8 @@
 # Pre-registration: Blame-bench on SWE-bench Lite
 
+**Superseded.** The SWE-bench Lite path this file freezes is parked in favour of the seven-phase plan agreed on 17 December 2026. This file stays as a record of what was registered before any model call, and its numbers are not reported as results.
+
+
 Written and committed before any model call. The case set and the metrics below are frozen at the commit that carries this file. If a later change alters the rules, it goes in a new file with a new date and both results are reported.
 
 ## What is measured, and what it is called

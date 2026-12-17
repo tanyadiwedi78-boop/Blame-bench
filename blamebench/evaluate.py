@@ -2,12 +2,29 @@
 
 from __future__ import annotations
 
+import math
 from datetime import date
 from pathlib import Path
 
 from blamebench.config import CAUSE_CATEGORIES
 from blamebench.prompt import build_prompt
 from blamebench.score import failed_score, score_answer
+
+
+def wilson_interval(hits: int, total: int, z: float = 1.96) -> tuple[float, float]:
+    """The 95% interval for a rate, so a small move is not read as a finding."""
+    if total <= 0:
+        return (0.0, 0.0)
+    rate = hits / total
+    spread = 1 + z * z / total
+    centre = (rate + z * z / (2 * total)) / spread
+    half = z * math.sqrt(rate * (1 - rate) / total + z * z / (4 * total * total)) / spread
+    return (round(centre - half, 4), round(centre + half, 4))
+
+
+def interval_text(hits: int, total: int) -> str:
+    low, high = wilson_interval(hits, total)
+    return "[" + str(low) + ", " + str(high) + "]"
 
 
 def prompt_for_case(case: dict) -> str:
@@ -127,13 +144,16 @@ def results_markdown(summary: dict, table: list[dict], baselines: dict, specimen
     lines.append("")
     lines.append("cases: " + str(summary["cases"]))
     lines.append("")
-    lines.append("| metric | value |")
-    lines.append("| --- | --- |")
-    lines.append("| top-1 function accuracy | " + str(summary["top1_function"]) + " |")
-    lines.append("| evidence line accuracy | " + str(summary["evidence_line"]) + " |")
-    lines.append("| category accuracy | " + str(summary["category"]) + " |")
-    lines.append("| change type accuracy | " + str(summary["change_type"]) + " |")
-    lines.append("| valid JSON | " + str(summary["valid_json"]) + " |")
+    total = summary["cases"]
+    lines.append("| metric | value | 95% interval |")
+    lines.append("| --- | --- | --- |")
+    lines.append("| top-1 function accuracy | " + str(summary["top1_function"]) + " | " + interval_text(round(summary["top1_function"] * total), total) + " |")
+    lines.append("| evidence line accuracy | " + str(summary["evidence_line"]) + " | " + interval_text(round(summary["evidence_line"] * total), total) + " |")
+    lines.append("| category accuracy | " + str(summary["category"]) + " | " + interval_text(round(summary["category"] * total), total) + " |")
+    lines.append("| change type accuracy | " + str(summary["change_type"]) + " | " + interval_text(round(summary["change_type"] * total), total) + " |")
+    lines.append("| valid JSON | " + str(summary["valid_json"]) + " | " + interval_text(round(summary["valid_json"] * total), total) + " |")
+    lines.append("")
+    lines.append("Read a difference between two runs as real only when the intervals do not overlap and a paired test on the same cases agrees.")
     lines.append("")
     lines.append("## trivial baselines on this eval split")
     lines.append("")

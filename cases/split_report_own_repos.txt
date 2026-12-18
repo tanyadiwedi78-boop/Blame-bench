@@ -1,0 +1,16 @@
+total cases: 780
+train cases: 618
+eval cases: 162
+
+kind                  train   eval
+flip_comparison          10      5
+swap_operator            42     15
+wrong_variable          205     52
+wrong_constant           51     10
+invert_condition        127     32
+remove_return           183     48
+
+still short of 30 eval cases per kind:
+  flip_comparison: 25 more
+  swap_operator: 15 more
+  wrong_constant: 20 more

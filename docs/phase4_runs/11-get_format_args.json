@@ -1,0 +1,36 @@
+{
+  "approved": null,
+  "candidates_retrieved": 5,
+  "candidates_tried": 0,
+  "commit": "61eeffae46a87b1f442225ba23caa9522f3bf73b",
+  "diagnosis": {
+    "cause_category": "wrong_constant",
+    "change_type": "change_constant",
+    "confidence": 0.9,
+    "evidence_line": "boltons/formatutils.py:174:if len(fname_list) >= 1:",
+    "suspect_function": "boltons/formatutils.py::get_format_args"
+  },
+  "failing_test": "tests/test_formatutils.py::test_get_fstr_args",
+  "outcome": "stopped: the answer did not pass validation",
+  "patch": {},
+  "repo": "/tmp/p1/p4/try_1",
+  "sandbox": {
+    "isolation": "none",
+    "mode": "temp-copy",
+    "timed_out": null,
+    "timeout_seconds": 120
+  },
+  "started_at": "2026-12-17T07:16:02+00:00",
+  "tests_after": {
+    "failed": null,
+    "passed": null
+  },
+  "tests_before": {
+    "failed": 15,
+    "passed": 606
+  },
+  "validation_errors": [
+    "the evidence text does not match line 174"
+  ],
+  "wall_seconds": 70.75
+}

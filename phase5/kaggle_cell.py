@@ -79,6 +79,20 @@ CAUSE_TO_CHANGE = {
 CAUSE_CATEGORIES = tuple(CAUSE_TO_CHANGE)
 EVIDENCE_PATTERN = re.compile(r"^(?P<path>.+?):(?P<line>\d+):\s*(?P<text>.*)$")
 
+# Gemini's run on the same 162 cases, from results_own_repos.md. Reference only: a different
+# model on different weights, so it is never a before and after for the adapter.
+GEMINI_REFERENCE = {
+    "label": "Gemini 3.1 Flash Lite (reference only, different model)",
+    "model": "gemini-3.1-flash-lite",
+    "date": "17 December 2026",
+    "source": "results_own_repos.md",
+    "function": ("0.7099", "[0.6358, 0.7743]"),
+    "line": ("0.3704", "[0.2998, 0.4469]"),
+    "quote": ("0.1111", "[0.0714, 0.1688]"),
+    "category": ("0.5494", "[0.4725, 0.6240]"),
+    "valid_json": ("1.0000", "[0.9768, 1.0000]"),
+}
+
 def find_one(names: list, required: bool = True) -> str:
     """The first uploaded file with one of these names, so the notebook does not depend on a folder name."""
     for name in names:
@@ -254,7 +268,7 @@ def interval(rows: list, key: str) -> str:
     spread = 1 + z * z / total
     centre = (p + z * z / (2 * total)) / spread
     half = z * math.sqrt(p * (1 - p) / total + z * z / (4 * total * total)) / spread
-    return "[" + str(round(centre - half, 4)) + ", " + str(round(centre + half, 4)) + "]"
+    return "[" + format(centre - half, ".4f") + ", " + format(centre + half, ".4f") + "]"
 
 
 tokenizer = AutoTokenizer.from_pretrained(MODEL_ID)
@@ -317,45 +331,76 @@ tuned = run_eval(tuned_model, eval_cases, TUNED_ANSWERS)
 tuned_answered = sum(1 for row in tuned if row["answer"])
 print("adapter answered", tuned_answered, "parse failures", len(tuned) - tuned_answered)
 
-# Cases both runs answered, so the comparison is never two different subsets.
-paired = [(left, right) for left, right in zip(untuned, tuned) if left["answer"] and right["answer"]]
-untuned_paired = [item[0] for item in paired]
-tuned_paired = [item[1] for item in paired]
 
-lines = []
-lines.append("# Phase 5: the same model before and after training")
-lines.append("")
-lines.append("Model " + MODEL_ID + ", scored on " + date.today().isoformat() + ". LoRA r=16, alpha=32, "
-             + str(EPOCHS) + " epochs over " + str(len(pairs)) + " training pairs. Greedy decoding, "
-             + str(MAX_NEW_TOKENS) + " new tokens, the benchmark's own prompt and scorer for both runs.")
-lines.append("")
-lines.append("Every case the model was asked, with parse failures counted separately:")
-lines.append("")
-lines.append("| run | cases asked | answered | parse failures | top-1 function | right line number | cause category |")
-lines.append("| --- | --- | --- | --- | --- | --- | --- |")
-for label, rows in [("untuned", untuned), ("fine-tuned", tuned)]:
+
+def metric_cells(rows: list, with_valid_json: bool = True) -> str:
+    """The accuracy columns for one run, each with its interval, over the cases it answered."""
     answered = [row for row in rows if row["answer"]]
-    lines.append("| " + label + " | " + str(len(rows)) + " | " + str(len(answered)) + " | " + str(len(rows) - len(answered))
-                 + " | " + str(rate(answered, "function_correct")) + " " + interval(answered, "function_correct")
-                 + " | " + str(rate(answered, "line_number_correct")) + " " + interval(answered, "line_number_correct")
-                 + " | " + str(rate(answered, "category_correct")) + " " + interval(answered, "category_correct") + " |")
-lines.append("")
-lines.append("Cases both runs answered: " + str(len(paired)) + " of " + str(len(eval_cases)) + ".")
-lines.append("")
-lines.append("| run | cases | top-1 function | right line number | cause category |")
-lines.append("| --- | --- | --- | --- | --- |")
-for label, rows in [("untuned", untuned_paired), ("fine-tuned", tuned_paired)]:
-    lines.append("| " + label + " | " + str(len(rows)) + " | " + str(rate(rows, "function_correct")) + " "
-                 + interval(rows, "function_correct") + " | " + str(rate(rows, "line_number_correct")) + " "
-                 + interval(rows, "line_number_correct") + " | " + str(rate(rows, "category_correct")) + " "
-                 + interval(rows, "category_correct") + " |")
-lines.append("")
-lines.append("95% Wilson intervals. Parse failures are left out of the accuracy columns and stated on their own, "
-             "because a reply that never parsed is not a wrong answer.")
-lines.append("")
-lines.append("Gemini is not in this table. It is a different model on different weights, so its number is a "
-             "reference row in the README, not a before and after for this adapter.")
-text = "\n".join(lines)
+    cells = []
+    for key in ["function_correct", "line_number_correct", "line_correct", "category_correct"]:
+        cells.append(format(rate(answered, key), ".4f") + " " + interval(answered, key))
+    if not with_valid_json:
+        return " | ".join(cells)
+    # A reply that never parsed is invalid JSON, so this one is counted over every case asked.
+    cells.append(format(rate(rows, "valid_json"), ".4f") + " " + interval(rows, "valid_json"))
+    return " | ".join(cells)
+
+
+def reference_row() -> str:
+    """Gemini's own run on the same 162 cases, kept apart from the two runs this notebook makes."""
+    cells = []
+    for key in ["function", "line", "quote", "category", "valid_json"]:
+        value, spread = GEMINI_REFERENCE[key]
+        cells.append(value + " " + spread)
+    return ("| " + GEMINI_REFERENCE["label"] + " | 162 | 162 | 0 | " + " | ".join(cells) + " |")
+
+
+def comparison_text(untuned_rows: list, tuned_rows: list, pair_count: int) -> str:
+    """One markdown page: every case asked, then the paired subset, then what the rows mean."""
+    # Cases both runs answered, so the paired table is never two different subsets.
+    paired = [(left, right) for left, right in zip(untuned_rows, tuned_rows) if left["answer"] and right["answer"]]
+    untuned_paired = [item[0] for item in paired]
+    tuned_paired = [item[1] for item in paired]
+    lines = []
+    lines.append("# Phase 5: the same model before and after training")
+    lines.append("")
+    lines.append("Model " + MODEL_ID + ", scored on " + date.today().isoformat() + ". LoRA r=16, alpha=32, "
+                 + str(EPOCHS) + " epochs over " + str(pair_count) + " training pairs. Greedy decoding, "
+                 + str(MAX_NEW_TOKENS) + " new tokens, the benchmark's own prompt and scorer for both runs.")
+    lines.append("")
+    lines.append("Every case the model was asked, with parse failures counted separately:")
+    lines.append("")
+    lines.append("| run | cases asked | answered | parse failures | top-1 function | right line number | quote copied exactly | cause category | valid JSON |")
+    lines.append("| --- | --- | --- | --- | --- | --- | --- | --- | --- |")
+    for label, rows in [("untuned Qwen2.5-1.5B-Instruct", untuned_rows), ("adapter (LoRA, after training)", tuned_rows)]:
+        answered = sum(1 for row in rows if row["answer"])
+        lines.append("| " + label + " | " + str(len(rows)) + " | " + str(answered) + " | " + str(len(rows) - answered)
+                     + " | " + metric_cells(rows) + " |")
+    lines.append(reference_row())
+    lines.append("")
+    lines.append("Cases both runs answered: " + str(len(untuned_paired)) + " of " + str(len(untuned_rows)) + ".")
+    lines.append("")
+    lines.append("| run | cases | top-1 function | right line number | quote copied exactly | cause category |")
+    lines.append("| --- | --- | --- | --- | --- | --- |")
+    for label, rows in [("untuned Qwen2.5-1.5B-Instruct", untuned_paired), ("adapter (LoRA, after training)", tuned_paired)]:
+        lines.append("| " + label + " | " + str(len(rows)) + " | " + metric_cells(rows, with_valid_json=False) + " |")
+    lines.append("")
+    lines.append("95% Wilson intervals. Parse failures are left out of the accuracy columns and stated on their own, "
+                 "because a reply that never parsed is not a wrong answer. Valid JSON is the exception: it is counted "
+                 "over every case asked, since a reply that did not parse is not valid JSON.")
+    lines.append("")
+    lines.append("quote copied exactly means the model reproduced the pre-fix line's text character for character. "
+                 "It is a stricter measure than right line number and always lower: a model can pick the correct "
+                 "line and still write the text it would have written instead of the text that is there.")
+    lines.append("")
+    lines.append("The Gemini row is reference only. It is a different model on different weights, from "
+                 + GEMINI_REFERENCE["source"] + " (" + GEMINI_REFERENCE["model"] + ", " + GEMINI_REFERENCE["date"]
+                 + ", the same 162 cases and the same prompt). Never subtract it from anything: the training effect "
+                 "is the adapter row minus the untuned row, and nothing else.")
+    return "\n".join(lines)
+
+
+text = comparison_text(untuned, tuned, len(pairs))
 open(COMPARISON, "w", encoding="utf-8").write(text + "\n")
 print("")
 print(text)

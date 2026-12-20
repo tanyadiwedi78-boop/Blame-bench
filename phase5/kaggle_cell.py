@@ -28,7 +28,8 @@ COMPARISON = "/kaggle/working/comparison.md"
 UNTUNED_ANSWERS = "/kaggle/working/answers_untuned.jsonl"
 TUNED_ANSWERS = "/kaggle/working/answers_tuned.jsonl"
 MAX_INPUT_TOKENS = 4096
-MAX_NEW_TOKENS = 160
+# A correct answer needs about 62 to 83 tokens, so 160 left no room for a model that writes a sentence first.
+MAX_NEW_TOKENS = 320
 EPOCHS = 2
 LEARNING_RATE = 2e-4
 BATCH_SIZE = 1
@@ -78,6 +79,8 @@ CAUSE_TO_CHANGE = {
 }
 CAUSE_CATEGORIES = tuple(CAUSE_TO_CHANGE)
 EVIDENCE_PATTERN = re.compile(r"^(?P<path>.+?):(?P<line>\d+):\s*(?P<text>.*)$")
+# The five keys the answer contract requires. A reply missing any of them is not an answer.
+REQUIRED_KEYS = ("cause_category", "suspect_function", "evidence_line", "change_type", "confidence")
 
 # Gemini's run on the same 162 cases, from results_own_repos.md. Reference only: a different
 # model on different weights, so it is never a before and after for the adapter.
@@ -184,22 +187,78 @@ if len(pairs) != EXPECTED_PAIRS:
     raise SystemExit("expected " + str(EXPECTED_PAIRS) + " pairs, built " + str(len(pairs)))
 
 
+def object_at(text: str, start: int) -> str:
+    """The balanced {...} that opens at start, ignoring braces inside strings, or an empty string."""
+    depth = 0
+    in_string = False
+    escaped = False
+    for index in range(start, len(text)):
+        char = text[index]
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+            continue
+        if char == '"':
+            in_string = True
+            continue
+        if char == "{":
+            depth += 1
+            continue
+        if char == "}":
+            depth -= 1
+            if depth == 0:
+                return text[start:index + 1]
+    return ""
+
+
+def dicts_in(text: str) -> list:
+    """Every balanced object in the text that parses as a JSON dict, in the order they appear."""
+    found = []
+    index = text.find("{")
+    while index >= 0:
+        block = object_at(text, index)
+        if block:
+            try:
+                parsed = json.loads(block)
+            except json.JSONDecodeError:
+                parsed = None
+            if isinstance(parsed, dict):
+                found.append(parsed)
+            index = text.find("{", index + len(block))
+            continue
+        index = text.find("{", index + 1)
+    return found
+
+
 def parse_answer(text: str) -> dict:
+    """The answer object in a reply, preferring a complete five-key one, or an empty dict."""
     cleaned = text.strip()
     if cleaned.startswith("```"):
         rows = cleaned.splitlines()[1:]
         if rows and rows[-1].strip().startswith("```"):
             rows = rows[:-1]
         cleaned = "\n".join(rows).strip()
-    start = cleaned.find("{")
-    end = cleaned.rfind("}")
-    if start < 0 or end <= start:
+    candidates = dicts_in(cleaned)
+    for candidate in candidates:
+        if all(key in candidate for key in REQUIRED_KEYS):
+            return candidate
+    if not candidates:
         return {}
-    try:
-        answer = json.loads(cleaned[start:end + 1])
-    except json.JSONDecodeError:
-        return {}
-    return answer if isinstance(answer, dict) else {}
+    return candidates[0]
+
+
+def parse_status(answer: dict) -> str:
+    """answered, missing_keys or no_json, so an object without the five keys is never counted as answered."""
+    if not answer:
+        return "no_json"
+    for key in REQUIRED_KEYS:
+        if key not in answer:
+            return "missing_keys"
+    return "answered"
 
 
 def score_answer(answer: dict, case: dict) -> dict:
@@ -213,7 +272,7 @@ def score_answer(answer: dict, case: dict) -> dict:
     confidence = answer.get("confidence")
     confidence_ok = isinstance(confidence, (int, float)) and 0.0 <= float(confidence) <= 1.0
     return {
-        "valid_json": bool(answer),
+        "valid_json": False,
         "function_correct": function_ok,
         "line_number_correct": number_ok,
         "line_correct": line_ok,
@@ -243,13 +302,27 @@ def run_eval(model, cases: list, answer_path: str) -> list:
         for index, case in enumerate(cases):
             text = generate(model, build_prompt(case))
             answer = parse_answer(text)
+            status = parse_status(answer)
+            score = score_answer(answer, case)
+            # Valid JSON means a complete five-key object, so a parsed object of another shape cannot pass as one.
+            score["valid_json"] = status == "answered"
             row = {"i": index, "case": case["module"] + "::" + case["function"], "answer": answer,
-                   "score": score_answer(answer, case), "reply": text[:300]}
+                   "parse": status, "score": score, "reply": text[:300]}
             rows.append(row)
             handle.write(json.dumps(row, sort_keys=True) + "\n")
             if (index + 1) % 20 == 0:
                 print("scored", index + 1, "of", len(cases))
     return rows
+
+
+def count_status(rows: list, status: str) -> int:
+    """How many rows ended in one parse state: answered, missing_keys or no_json."""
+    return sum(1 for row in rows if row.get("parse") == status)
+
+
+def answered_rows(rows: list) -> list:
+    """Only the rows whose reply was a complete five-key answer, which are the only ones scored."""
+    return [row for row in rows if row.get("parse") == "answered"]
 
 
 def rate(rows: list, key: str) -> float:
@@ -280,10 +353,12 @@ model = AutoModelForCausalLM.from_pretrained(MODEL_ID, torch_dtype=torch.float16
 model.eval()
 print("step 1: scoring the untuned model on", len(eval_cases), "cases")
 untuned = run_eval(model, eval_cases, UNTUNED_ANSWERS)
-untuned_answered = sum(1 for row in untuned if row["answer"])
-print("untuned answered", untuned_answered, "parse failures", len(untuned) - untuned_answered)
+untuned_answered = count_status(untuned, "answered")
+print("untuned answered", untuned_answered, "| no JSON", count_status(untuned, "no_json"),
+      "| missing keys", count_status(untuned, "missing_keys"))
 if untuned_answered < len(untuned) // 2:
-    print("WARNING: more than half the replies did not parse. Read the replies in", UNTUNED_ANSWERS, "before trusting anything below.")
+    print("WARNING: more than half the replies were not a complete five-key answer. Read the replies in",
+          UNTUNED_ANSWERS, "before trusting anything below.")
 
 
 def encode(pair: dict) -> dict:
@@ -328,14 +403,15 @@ print("adapter written to", OUTPUT_DIR, sorted(os.listdir(OUTPUT_DIR)))
 tuned_model.eval()
 print("step 3: scoring the adapter on the same", len(eval_cases), "cases")
 tuned = run_eval(tuned_model, eval_cases, TUNED_ANSWERS)
-tuned_answered = sum(1 for row in tuned if row["answer"])
-print("adapter answered", tuned_answered, "parse failures", len(tuned) - tuned_answered)
+tuned_answered = count_status(tuned, "answered")
+print("adapter answered", tuned_answered, "| no JSON", count_status(tuned, "no_json"),
+      "| missing keys", count_status(tuned, "missing_keys"))
 
 
 
 def metric_cells(rows: list, with_valid_json: bool = True) -> str:
     """The accuracy columns for one run, each with its interval, over the cases it answered."""
-    answered = [row for row in rows if row["answer"]]
+    answered = answered_rows(rows)
     cells = []
     for key in ["function_correct", "line_number_correct", "line_correct", "category_correct"]:
         cells.append(format(rate(answered, key), ".4f") + " " + interval(answered, key))
@@ -352,13 +428,14 @@ def reference_row() -> str:
     for key in ["function", "line", "quote", "category", "valid_json"]:
         value, spread = GEMINI_REFERENCE[key]
         cells.append(value + " " + spread)
-    return ("| " + GEMINI_REFERENCE["label"] + " | 162 | 162 | 0 | " + " | ".join(cells) + " |")
+    return ("| " + GEMINI_REFERENCE["label"] + " | 162 | 162 | 0 | 0 | " + " | ".join(cells) + " |")
 
 
 def comparison_text(untuned_rows: list, tuned_rows: list, pair_count: int) -> str:
     """One markdown page: every case asked, then the paired subset, then what the rows mean."""
     # Cases both runs answered, so the paired table is never two different subsets.
-    paired = [(left, right) for left, right in zip(untuned_rows, tuned_rows) if left["answer"] and right["answer"]]
+    paired = [(left, right) for left, right in zip(untuned_rows, tuned_rows)
+              if left.get("parse") == "answered" and right.get("parse") == "answered"]
     untuned_paired = [item[0] for item in paired]
     tuned_paired = [item[1] for item in paired]
     lines = []
@@ -370,11 +447,11 @@ def comparison_text(untuned_rows: list, tuned_rows: list, pair_count: int) -> st
     lines.append("")
     lines.append("Every case the model was asked, with parse failures counted separately:")
     lines.append("")
-    lines.append("| run | cases asked | answered | parse failures | top-1 function | right line number | quote copied exactly | cause category | valid JSON |")
-    lines.append("| --- | --- | --- | --- | --- | --- | --- | --- | --- |")
+    lines.append("| run | cases asked | answered | no JSON | missing keys | top-1 function | right line number | quote copied exactly | cause category | valid JSON |")
+    lines.append("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
     for label, rows in [("untuned Qwen2.5-1.5B-Instruct", untuned_rows), ("adapter (LoRA, after training)", tuned_rows)]:
-        answered = sum(1 for row in rows if row["answer"])
-        lines.append("| " + label + " | " + str(len(rows)) + " | " + str(answered) + " | " + str(len(rows) - answered)
+        lines.append("| " + label + " | " + str(len(rows)) + " | " + str(count_status(rows, "answered"))
+                     + " | " + str(count_status(rows, "no_json")) + " | " + str(count_status(rows, "missing_keys"))
                      + " | " + metric_cells(rows) + " |")
     lines.append(reference_row())
     lines.append("")
@@ -385,9 +462,11 @@ def comparison_text(untuned_rows: list, tuned_rows: list, pair_count: int) -> st
     for label, rows in [("untuned Qwen2.5-1.5B-Instruct", untuned_paired), ("adapter (LoRA, after training)", tuned_paired)]:
         lines.append("| " + label + " | " + str(len(rows)) + " | " + metric_cells(rows, with_valid_json=False) + " |")
     lines.append("")
-    lines.append("95% Wilson intervals. Parse failures are left out of the accuracy columns and stated on their own, "
-                 "because a reply that never parsed is not a wrong answer. Valid JSON is the exception: it is counted "
-                 "over every case asked, since a reply that did not parse is not valid JSON.")
+    lines.append("95% Wilson intervals. A case counts as answered only when its reply was a complete five-key "
+                 "object; replies with no JSON, and replies that parsed but were missing one or more of the five "
+                 "keys, are counted on their own and left out of the accuracy columns, because a reply that never "
+                 "became an answer is not a wrong answer. Valid JSON is the share of cases asked whose reply was a "
+                 "complete five-key object, so it equals answered divided by cases asked.")
     lines.append("")
     lines.append("quote copied exactly means the model reproduced the pre-fix line's text character for character. "
                  "It is a stricter measure than right line number and always lower: a model can pick the correct "

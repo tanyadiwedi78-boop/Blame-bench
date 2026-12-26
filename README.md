@@ -106,13 +106,11 @@ The install gives you a `blamebench` command as well, so `blamebench split ...` 
 
 `split` regenerates the exact 618/162 split from the committed case file. `evaluate` writes `results_own_repos.md` with the model id, the date and a 95% interval beside every headline number. Model fallback order, tested 17 December 2026: `gemini-3.1-flash-lite` (answers in seconds), then `gemini-3.5-flash-lite`. `gemini-3.8-flash` returned 503 and then timed out, and `gemini-2.5-flash-lite` returns 404 on the OpenAI-compatible endpoint.
 
-The fine-tune is not in this number. The trainset is built (614 prompt and answer pairs from the train split) and the LoRA run on a free Kaggle T4 is pending, so there is no fine-tuned number yet and none is quoted.
+## Phase 5: Qwen training results
 
-When it does exist, it is a comparison of one model with itself, not of this table with that one. `phase5/kaggle_cell.py` scores the exact untuned `Qwen/Qwen2.5-1.5B-Instruct` on the same 162 eval cases first, with the benchmark's own prompt and scorer, then trains the LoRA (r=16, alpha=32, 2 epochs over the 614 pairs), then scores the adapter on those same 162 cases. Greedy decoding for both runs. Each run reports how many cases it answered and how many replies failed to parse, and the comparison also reports a paired version over only the cases both runs answered, so two different subsets are never compared as if they were one.
+The LoRA adapter moved top-1 function from 0.5033 to 0.6556 on the 151 cases both Qwen runs answered. The intervals overlap slightly, so the observed function gain still needs a paired significance test. The Gemini results above are from a different model and are not the before-training row.
 
-Gemini stays out of that table. It is a different model on different weights, so its 0.7407 is a reference point for a second model doing the same task, never a before and after for the adapter. The two numbers answer different questions and are labelled that way.
-
-To run it: make a Kaggle notebook, set Accelerator to GPU T4 x1 and turn Internet on, upload `pairs.jsonl` and `eval_own.jsonl` (both delivered with the cell) as one dataset and add it to the notebook, paste `phase5/kaggle_cell.py` into one cell, and run it. `data/train_own.jsonl` also works in place of `pairs.jsonl`, since the cell rebuilds the same 614 pairs from it. It takes about an hour and writes `comparison.md` plus the raw answers of both runs to `/kaggle/working`. The cell stops before training if the prompt no longer matches the benchmark's prompt, if the eval file does not have 162 cases, or if the trainset does not build 614 pairs, so a silent mismatch cannot turn into a table. `docs/phase5_design.md` explains the design and what the table has to show.
+The [Phase 5 training guide](docs/phase5_training.md) explains the data split, Kaggle setup, both result tables, and how to reproduce the run. The original run table is in [comparison.md](comparison.md).
 
 ## Libraries the intake gate rejected
 

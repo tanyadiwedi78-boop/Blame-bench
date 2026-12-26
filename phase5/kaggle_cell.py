@@ -1,28 +1,4 @@
-# Blame-bench Phase 5, cell A: does training change this model's answers?
-#
-# WHAT THIS MEASURES
-#   Qwen2.5-1.5B-Instruct on the 162 eval cases, before and after a LoRA adapter trained on the 614 pairs.
-#   Same prompt text, same five-key answer contract, same parser, same scorer, same greedy decoding.
-#   It reports top-1 function, right line number, quote copied exactly, cause category and valid JSON,
-#   each with a 95% Wilson interval, with the parse rate and the replies that hit the token cap beside them.
-#
-# WHAT THIS DOES NOT MEASURE
-#   No tool use: blamebench is one call with no tools, so a tool number belongs to blamegate, not here.
-#   Nothing about graph versus vector.
-#   The Gemini row inside comparison.md is reference only: a different model on different weights, so it is
-#   never a before and after. The training effect is the adapter row minus the untuned row, and nothing else.
-#
-# THREE THINGS THAT MAKE IT FIT A T4
-#   1. The base model is loaded in 4-bit nf4 with a second round of quantisation, computed in fp16 because a
-#      T4 is Turing and cannot run bf16.
-#   2. The prompt goes through the model's own chat template on both passes and in training. An adapter that
-#      learns a format the untuned model never saw would measure the format, not the training.
-#   3. The untuned model is deleted before training starts and the adapter is trained on a fresh 4-bit copy,
-#      because 14.5 GiB does not hold two of them at once.
-#
-# BEFORE YOU RUN
-#   Upload eval_own.jsonl and pairs.jsonl as one Kaggle dataset and add it to the notebook. Accelerator
-#   GPU T4 x1, Internet on. comparison.md is written to /kaggle/working with both rows in one table.
+
 
 import gc
 import glob
@@ -653,3 +629,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+

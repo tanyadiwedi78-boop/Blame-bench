@@ -69,12 +69,29 @@ def ask_stub(stub_path: Path) -> str:
     return stub_path.read_text(encoding="utf-8")
 
 
-def ask_http(prompt: str, base_url: str, model: str, api_key: str, timeout_s: int) -> str:
+def openai_body(prompt: str, model: str, max_tokens: int | None = None, stream: bool = False) -> dict:
+    """The request body every OpenAI-compatible endpoint here takes: one user message, greedy decoding."""
     body = {
         "model": model,
         "messages": [{"role": "user", "content": prompt}],
         "temperature": 0,
     }
+    if max_tokens is not None:
+        body["max_tokens"] = max_tokens
+    if stream:
+        body["stream"] = True
+    return body
+
+
+def ask_http(
+    prompt: str,
+    base_url: str,
+    model: str,
+    api_key: str,
+    timeout_s: int,
+    max_tokens: int | None = None,
+) -> str:
+    body = openai_body(prompt, model, max_tokens)
     request = urllib.request.Request(
         base_url.rstrip("/") + "/chat/completions",
         data=json.dumps(body).encode("utf-8"),
@@ -90,6 +107,84 @@ def ask_http(prompt: str, base_url: str, model: str, api_key: str, timeout_s: in
     if not choices:
         raise RuntimeError("the brain returned no choices")
     return choices[0]["message"]["content"]
+
+
+def stream_pieces(payload: dict) -> tuple[str, str]:
+    """The text and the finish reason carried by one streaming chunk, either of which may be empty."""
+    text = ""
+    finish_reason = ""
+    for choice in payload.get("choices", []):
+        text = text + (choice.get("delta", {}).get("content") or "")
+        if choice.get("finish_reason"):
+            finish_reason = choice["finish_reason"]
+    return text, finish_reason
+
+
+def ask_local_stream(
+    prompt: str,
+    base_url: str,
+    model: str,
+    api_key: str,
+    timeout_s: int,
+    max_tokens: int,
+) -> dict:
+    """One streamed reply from a local server, with the first-token time and the speed it arrived at."""
+    body = openai_body(prompt, model, max_tokens, stream=True)
+    request = urllib.request.Request(
+        base_url.rstrip("/") + "/chat/completions",
+        data=json.dumps(body).encode("utf-8"),
+        headers={"Content-Type": "application/json", "Authorization": "Bearer " + api_key},
+        method="POST",
+    )
+    started = time.time()
+    pieces = []
+    first_token_s = 0.0
+    finish_reason = ""
+    timings = {}
+    try:
+        with urllib.request.urlopen(request, timeout=timeout_s) as response:
+            for raw_line in response:
+                line = raw_line.decode("utf-8", "replace").strip()
+                if not line.startswith("data:"):
+                    continue
+                chunk_text = line[len("data:"):].strip()
+                if chunk_text == "[DONE]":
+                    break
+                try:
+                    payload = json.loads(chunk_text)
+                except json.JSONDecodeError:
+                    continue
+                if payload.get("timings"):
+                    timings = payload["timings"]
+                text, reason = stream_pieces(payload)
+                if text and not first_token_s:
+                    first_token_s = time.time() - started
+                if text:
+                    pieces.append(text)
+                if reason:
+                    finish_reason = reason
+    except urllib.error.URLError as error:
+        raise RuntimeError("the local brain call failed: " + str(error)) from error
+    wall_s = time.time() - started
+    reply = "".join(pieces)
+    if not reply:
+        raise RuntimeError("the local brain returned no text")
+    # The server reports its own speed, so its number wins and the wall clock is only the fallback.
+    tokens = int(timings.get("predicted_n", 0))
+    if not tokens:
+        tokens = len(pieces)
+    speed = float(timings.get("predicted_per_second", 0.0))
+    if not speed and wall_s > 0:
+        speed = round(tokens / wall_s, 2)
+    return {
+        "text": reply,
+        "first_token_s": first_token_s or wall_s,
+        "wall_s": round(wall_s, 3),
+        "tokens": tokens,
+        "tokens_per_second": speed,
+        "finish_reason": finish_reason,
+        "prompt_tokens": int(timings.get("prompt_n", 0)),
+    }
 
 
 RETRY_STATUS = {429, 500, 502, 503, 504}

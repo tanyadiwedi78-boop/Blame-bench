@@ -1,25 +1,5 @@
 # Blame-bench Phase 5, cell D: LFM2-2.6B before and after a LoRA adapter.
-#
-# WHAT THIS MEASURES
-#   LiquidAI/LFM2-2.6B, untuned, then the same weights with a LoRA adapter trained on the 614 pairs.
-#   Both passes ask the same 162 eval cases with the benchmark's own prompt, the model's own chat
-#   template, greedy decoding, 320 new tokens, and her own scorer. Settings match the Qwen run.
-#
-# THE FOUR ROWS IT PRINTS
-#   Qwen2.5-1.5B-Instruct            copied from comparison.md, 26 December 2026
-#   Qwen2.5-1.5B-Instruct + LoRA     copied from comparison.md, 26 December 2026
-#   LFM2-2.6B                        measured here, 4-bit, before training
-#   LFM2-2.6B + LoRA adapter         measured here, after training
-#   The Qwen rows are copied, not re-run, so the only numbers this cell adds are the two LFM2 rows.
-#
-# BEFORE YOU RUN
-#   Notebook settings: Accelerator GPU T4 x1, Internet on. Nothing to upload: the cell clones the
-#   repo and downloads the model itself. It runs a preflight first (one training step, one reply)
-#   and prints PASS or FAIL in about 5 to 8 minutes, then the full run of about 1.5 to 2.5 hours.
-#
-# IF SOMETHING FAILS
-#   The preflight prints the failing step and the error before any long work starts. A failure after
-#   the preflight keeps the answer file it has already written, so nothing is lost silently.
+
 
 import gc
 import glob

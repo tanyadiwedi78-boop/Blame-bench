@@ -36,7 +36,7 @@ class SilentHandler(StreamHandler):
     pieces = []
 
 
-def start_server(handler) -> tuple:
+def start_server(handler: type[BaseHTTPRequestHandler]) -> tuple[ThreadingHTTPServer, str]:
     """The handler on a free port, plus the OpenAI-compatible base URL it answers on."""
     server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()

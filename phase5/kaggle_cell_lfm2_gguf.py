@@ -1,30 +1,5 @@
 # Blame-bench Phase 5, cell C: the two LFM2 models, untrained, on the same 162 eval cases.
-#
-# WHAT THIS MEASURES
-#   LiquidAI/LFM2-1.2B and LiquidAI/LFM2-2.6B, exactly as published, on the 162 eval cases the Qwen rows asked.
-#   Both run from the Q4_K_M GGUF build inside llama.cpp's own server, so the chat template stored in the
-#   GGUF is applied, and every reply is greedy with the same 320 new-token cap the Qwen rows used.
-#   The prompt text, the parser, the scorer and the metric columns are the ones the Qwen rows used.
-#
-# WHAT THIS DOES NOT MEASURE
-#   No training, no adapter, no fine-tuning of any kind: these are zero-shot rows.
-#   Nothing is rented or paid for: one free Kaggle T4 and two free models from Hugging Face.
-#
-# THE FOUR ROWS THIS PRINTS
-#   Qwen2.5-1.5B-Instruct, untuned    copied from comparison.md, 26 December 2026
-#   Qwen2.5-1.5B-Instruct + LoRA      copied from comparison.md, 26 December 2026
-#   LFM2-1.2B                         this run
-#   LFM2-2.6B                         this run
-#   The two Qwen rows are copied, not recomputed, so the only numbers this cell adds are the two LFM2 rows.
-#
-# BEFORE YOU RUN
-#   Notebook settings: Accelerator GPU T4 x1, Internet on. Nothing to upload: the cell clones the repo and
-#   downloads both GGUFs itself. One cell, run it and walk away. About 35 to 55 minutes, most of it the
-#   one-time llama.cpp build.
-#
-# IF SOMETHING FAILS
-#   A model that will not download, will not load or will not answer gets a row that says so in words, with
-#   the tail of the server log, instead of dropping out of the table.
+
 
 import glob
 import hashlib

@@ -1,4 +1,4 @@
-# Blame-bench Phase 5, cell D: LFM2-2.6B before and after a LoRA adapter.
+# Blame-bench Phase 5, cell D: LFM2.5-2.6B before and after a LoRA adapter.
 
 
 import gc
@@ -11,26 +11,28 @@ import re
 import subprocess
 import sys
 import time
+from datetime import date
 from importlib.metadata import PackageNotFoundError, version as package_version
 
 # --- the model, the files, the caps -----------------------------------------------------------
 
-MODEL_ID = "LiquidAI/LFM2-2.6B"
-MODEL_LABEL = "LFM2-2.6B (untuned, 4-bit)"
-ADAPTER_LABEL = "LFM2-2.6B + LoRA adapter"
+MODEL_ID = "LiquidAI/LFM2.5-2.6B"
+MODEL_LABEL = "LFM2.5-2.6B (untuned, 4-bit)"
+ADAPTER_LABEL = "LFM2.5-2.6B + LoRA adapter"
 WORK_DIR = "/kaggle/working"
-REPORT_NAME = "comparison_lfm2_lora.md"
-UNTUNED_NAME = "answers_untuned_lfm2.jsonl"
-TUNED_NAME = "answers_tuned_lfm2.jsonl"
-ADAPTER_DIR_NAME = "blamebench-lora-lfm2"
-# Lfm2ForCausalLM first shipped in transformers 4.54.0; before that the load stops on an unknown model type.
-MIN_TRANSFORMERS_MAJOR = 4
-MIN_TRANSFORMERS_MINOR = 54
+REPORT_NAME = "comparison_lfm25_lora.md"
+UNTUNED_NAME = "answers_untuned_lfm25.jsonl"
+TUNED_NAME = "answers_tuned_lfm25.jsonl"
+ADAPTER_DIR_NAME = "blamebench-lora-lfm25"
+# LFM2.5 needs transformers 5 or newer. On 4.x the config loads but drops the model's rope_parameters,
+# so the position encoding falls back to 1e6 instead of the model's 1e7: no error, wrong answers.
+MIN_TRANSFORMERS_MAJOR = 5
+MIN_TRANSFORMERS_MINOR = 0
 # The Qwen run's sequence cap. A prompt that does not fit is raised to the next cap and printed.
 MAX_SEQ_TOKENS = 3072
 RAISED_SEQ_TOKENS = 4096
-# The same generation cap the Qwen run used: a correct answer needs about 62 to 83 tokens.
-MAX_NEW_TOKENS = 320
+# LFM2.5 always opens its answer with a think block, so the Qwen run's 320 tokens would cut most replies.
+MAX_NEW_TOKENS = 1024
 EPOCHS = 2
 LEARNING_RATE = 2e-4
 BATCH_SIZE = 1
@@ -43,7 +45,7 @@ EXPECTED_PAIRS = 614
 # The preflight is one training step and one reply on a tiny slice, so a broken night shows up early.
 PREFLIGHT_PAIRS = 8
 PREFLIGHT_ONLY = False
-PACKAGES_TO_CHECK = ["bitsandbytes", "peft", "datasets", "huggingface_hub"]
+PACKAGES_TO_CHECK = ["bitsandbytes", "peft", "datasets", "accelerate", "huggingface_hub"]
 # One table shape for all four rows, and the same shape the Qwen cell wrote.
 TABLE_HEADER = ("| run | cases asked | answered | parse rate | cap hits | no JSON | missing keys "
                 "| top-1 function | right line number | quote copied exactly | cause category | valid JSON |")
@@ -121,7 +123,7 @@ def ensure_transformers() -> None:
     if transformers_is_new_enough():
         return
     wanted = "transformers>=" + str(MIN_TRANSFORMERS_MAJOR) + "." + str(MIN_TRANSFORMERS_MINOR) + ".0"
-    print("installing", wanted, "because LFM2 is not in this transformers")
+    print("installing", wanted, "because LFM2.5 needs transformers 5 or newer")
     result = subprocess.call([sys.executable, "-m", "pip", "install", "-q", "-U", wanted])
     if result != 0:
         raise SystemExit("pip could not install " + wanted + "; turn Internet on and run this cell again")
@@ -276,7 +278,7 @@ def load_tokenizer():
 
 
 def ensure_chat_template(tokenizer) -> None:
-    """LFM2 keeps its template in chat_template.jinja, so load that file when the tokenizer did not."""
+    """LFM2.5 keeps its template in chat_template.jinja, so load that file when the tokenizer did not."""
     if tokenizer.chat_template:
         print("chat template: from the model repo, as the tokenizer loaded it")
         return
@@ -531,7 +533,7 @@ class PadCollator:
 
 
 def attention_targets(model) -> list:
-    """The attention projections only: LFM2 has 8 attention layers, and its conv blocks also carry out_proj."""
+    """The attention projections only: LFM2.5 has 8 attention layers, and its conv blocks also carry out_proj."""
     names = []
     for name, _module in model.named_modules():
         if name.endswith("self_attn.q_proj"):
@@ -663,7 +665,10 @@ def interval(rows: list, key: str) -> str:
     spread = 1 + z * z / total
     centre = (p + z * z / (2 * total)) / spread
     half = z * math.sqrt(p * (1 - p) / total + z * z / (4 * total * total)) / spread
-    return "[" + format(centre - half, ".4f") + ", " + format(centre + half, ".4f") + "]"
+    # A bound is never below 0 or above 1, and a small negative here would print as -0.0000.
+    lower = max(0.0, centre - half)
+    upper = min(1.0, centre + half)
+    return "[" + format(lower, ".4f") + ", " + format(upper, ".4f") + "]"
 
 
 def metric_cells(rows: list, with_valid_json: bool = True) -> str:
@@ -744,7 +749,7 @@ def write_report(untuned: list, tuned: list, pair_count: int, seq_cap: int) -> s
     speed_untuned, seconds_untuned = timing_summary(untuned)
     speed_tuned, seconds_tuned = timing_summary(tuned)
     lines = []
-    lines.append("# Phase 5: LFM2-2.6B before and after a LoRA adapter")
+    lines.append("# Phase 5: LFM2.5-2.6B before and after a LoRA adapter")
     lines.append("")
     lines.append("Model " + MODEL_ID + ", scored on " + date.today().isoformat() + ". LoRA r=" + str(LORA_R)
                  + ", alpha=" + str(LORA_ALPHA) + ", " + str(EPOCHS) + " epochs over " + str(pair_count)
@@ -763,11 +768,11 @@ def write_report(untuned: list, tuned: list, pair_count: int, seq_cap: int) -> s
     lines.append("")
     lines.append("Which cases each row rests on: the two Qwen rows are copied from comparison.md and were not "
                  "re-run here, so they rest on the " + str(QWEN_UNTUNED["answered"]) + " and "
-                 + str(QWEN_ADAPTER["answered"]) + " cases Qwen answered out of 162. The two LFM2 rows rest on "
+                 + str(QWEN_ADAPTER["answered"]) + " cases Qwen answered out of 162. The two LFM2.5 rows rest on "
                  + str(count_status(untuned, "answered")) + " and " + str(count_status(tuned, "answered"))
                  + " cases answered out of 162, measured in this session.")
     lines.append("")
-    lines.append("Cases both LFM2 runs answered: " + str(len(untuned_paired)) + " of " + str(len(untuned)) + ".")
+    lines.append("Cases both LFM2.5 runs answered: " + str(len(untuned_paired)) + " of " + str(len(untuned)) + ".")
     lines.append("")
     lines.append("| run | cases | top-1 function | right line number | quote copied exactly | cause category |")
     lines.append("| --- | --- | --- | --- | --- | --- |")
@@ -797,7 +802,7 @@ def write_report(untuned: list, tuned: list, pair_count: int, seq_cap: int) -> s
     lines.append("| --- | --- | --- | --- |")
     lines.append("| Qwen2.5-1.5B-Instruct, before and after its adapter (from comparison.md) | "
                  + str(QWEN_PAIRED_CASES) + " | " + QWEN_PAIRED_UNTUNED + " | " + QWEN_PAIRED_ADAPTER + " |")
-    lines.append("| LFM2-2.6B, before and after this adapter (this run) | " + str(len(untuned_paired)) + " | "
+    lines.append("| LFM2.5-2.6B, before and after this adapter (this run) | " + str(len(untuned_paired)) + " | "
                  + format(rate(untuned_paired, "function_correct"), ".4f") + " " + interval(untuned_paired,
                                                                                             "function_correct")
                  + " | " + format(rate(tuned_paired, "function_correct"), ".4f") + " "
@@ -806,7 +811,9 @@ def write_report(untuned: list, tuned: list, pair_count: int, seq_cap: int) -> s
     lines.append("The training effect is the second row of each pair: the adapter row minus the untuned row on the "
                  "same cases. The two pairs are not compared with each other, because they rest on different "
                  "cases: Qwen's per-case answers are not in the repo, only its totals, so there is no shared "
-                 "case set to pair across the two models.")
+                 "case set to pair across the two models. The reply budgets also differ: the Qwen rows used "
+                 "320 new tokens, the LFM2.5 rows use " + str(MAX_NEW_TOKENS) + ", because LFM2.5 opens every "
+                 "answer with a think block.")
     lines.append("")
     lines.append("## Speed, as this session measured it")
     lines.append("")
@@ -818,21 +825,27 @@ def write_report(untuned: list, tuned: list, pair_count: int, seq_cap: int) -> s
                  + format(seconds_tuned, ".1f") + " | " + str(len(tuned)) + " |")
     lines.append("")
     lines.append("These are 4-bit weights in transformers on one T4, not the GGUF rows: a GGUF Q4_K_M row for "
-                 "LFM2-2.6B from phase5/kaggle_cell_lfm2_gguf.py is a different quantisation on a different "
-                 "runtime and stays reference only, exactly like the Gemini row.")
+                 "LFM2-1.2B and LFM2-2.6B from phase5/kaggle_cell_lfm2_gguf.py is a different quantisation "
+                 "on a different runtime and stays reference only, exactly like the Gemini row.")
     lines.append("")
     lines.append("## What this does and does not show")
     lines.append("")
     lines.append("- The training effect is the paired table above. Run a paired exact test on per-case "
                  "correctness before calling the gain significant; Wilson intervals describe one row, not a "
                  "difference between rows.")
-    lines.append("- LFM2 has 30 layers and 8 of them are attention layers, so this adapter touches fewer modules "
+    lines.append("- LFM2.5 has 30 layers and 8 of them are attention layers, so this adapter touches fewer modules "
                  "than Qwen's did. Same settings, different architecture: the trainable parameter count printed "
                  "above is the honest comparison, not the rank.")
+    lines.append("- LFM2.5 writes a think block before its answer, and the chat template opens that block for it. "
+                 "The training pairs carry no reasoning, so the adapter is also taught to answer straight after "
+                 "the think tag. The cap hits column says whether " + str(MAX_NEW_TOKENS) + " tokens was enough "
+                 "for the untuned pass; if that number is large, raise MAX_NEW_TOKENS and rerun, and nothing "
+                 "else changes.")
     lines.append("- The eval cases are injected bugs from four repos, with the module already given. A row here "
                  "does not say the model can search a repository or fix anything.")
-    lines.append("- Liquid AI's model card says these checkpoints are not recommended for tasks that require "
-                 "programming skills. The row measures what it measures; read it beside that caveat.")
+    lines.append("- Liquid AI's model card recommends LFM2.5 for agentic workloads, tool use, data extraction and "
+                 "RAG, and says it is not recommended for agentic coding or knowledge-heavy tasks. The row "
+                 "measures what it measures; read it beside that caveat.")
     lines.append("")
     lines.append("## Files")
     lines.append("")
@@ -849,7 +862,7 @@ def write_report(untuned: list, tuned: list, pair_count: int, seq_cap: int) -> s
 
 def main() -> None:
     print("=" * 78)
-    print("Phase 5, cell D: LFM2-2.6B before and after a LoRA adapter")
+    print("Phase 5, cell D: LFM2.5-2.6B before and after a LoRA adapter")
     print("measures: top-1 function, right line number, quote copied exactly, cause category, valid JSON,")
     print("          with parse rate and cap hits beside them, each accuracy column with a 95% interval")
     print("does not measure: any other model's training effect, tool use, repo-wide search")

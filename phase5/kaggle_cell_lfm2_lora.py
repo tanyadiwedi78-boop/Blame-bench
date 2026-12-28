@@ -605,13 +605,27 @@ def free_gpu() -> None:
     torch.cuda.empty_cache()
 
 
+def longest_pairs(pairs: list, count: int) -> list:
+    """The pairs with the most characters in their prompt, which are the worst case for memory."""
+    lengths = []
+    for index, pair in enumerate(pairs):
+        lengths.append((len(pair["prompt"]), index))
+    lengths.sort(reverse=True)
+    longest = []
+    for _length, index in lengths[:count]:
+        longest.append(pairs[index])
+    return longest
+
+
 def run_preflight(tokenizer, cases: list, pairs: list, device: str, seq_cap: int) -> bool:
-    """One training step on a few pairs and one real reply, so a broken night fails in minutes."""
+    """One training step on the longest pairs and one real reply, so a broken night fails in minutes."""
     print("preflight: one training step and one reply")
+    worst_case = longest_pairs(pairs, PREFLIGHT_PAIRS)
+    print("preflight: the", len(worst_case), "longest training prompts, not the first ones")
     tuned_model = None
     try:
         tuned_model = prepare_tuned_model()
-        dataset = build_dataset(tokenizer, pairs[:PREFLIGHT_PAIRS], seq_cap)
+        dataset = build_dataset(tokenizer, worst_case, seq_cap)
         args = training_args(os.path.join(WORK_DIR, "preflight"), 1)
         trainer = Trainer(model=tuned_model, args=args, train_dataset=dataset,
                           data_collator=PadCollator(tokenizer.pad_token_id))

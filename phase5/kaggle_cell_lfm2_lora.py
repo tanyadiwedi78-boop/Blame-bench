@@ -1,12 +1,14 @@
 # Blame-bench Phase 5, cell D: LFM2.5-2.6B before and after a LoRA adapter.
 
 
+import csv
 import gc
 import glob
 import hashlib
 import json
 import math
 import os
+import random
 import re
 import subprocess
 import sys
@@ -43,6 +45,11 @@ LORA_ALPHA = 32
 LORA_DROPOUT = 0.05
 EXPECTED_CASES = 162
 EXPECTED_PAIRS = 614
+# The pairs are split once with a fixed seed, so the held-out loss is measured on pairs never trained on.
+SPLIT_SEED = 42
+VALIDATION_PAIRS = 60
+TRAINING_LOG_NAME = "training_log.csv"
+DIAGNOSTIC_PAIRS = 2
 # The preflight is one training step and one reply on a tiny slice, so a broken night shows up early.
 PREFLIGHT_PAIRS = 8
 PREFLIGHT_ONLY = False
@@ -141,7 +148,8 @@ import torch
 import transformers
 from datasets import Dataset
 from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
-from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig, Trainer, TrainingArguments
+from transformers import (AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig, Trainer, TrainerCallback,
+                          TrainingArguments)
 
 
 def check_environment() -> None:
@@ -252,6 +260,17 @@ def load_pairs() -> list:
     if len(pairs) != EXPECTED_PAIRS:
         raise SystemExit("expected " + str(EXPECTED_PAIRS) + " pairs, found " + str(len(pairs)))
     return pairs
+
+
+def split_pairs(pairs: list) -> tuple:
+    """The training pairs and the held-out pairs, split once with a fixed seed so every run matches."""
+    order = list(range(len(pairs)))
+    random.Random(SPLIT_SEED).shuffle(order)
+    held_out = set(order[:VALIDATION_PAIRS])
+    training = [pair for index, pair in enumerate(pairs) if index not in held_out]
+    validation = [pair for index, pair in enumerate(pairs) if index in held_out]
+    print("training pairs:", len(training), "| validation pairs:", len(validation), "| seed", SPLIT_SEED)
+    return training, validation
 
 
 def build_case_prompt(case: dict) -> str:
@@ -582,15 +601,146 @@ def training_args(output_dir: str, steps: int) -> TrainingArguments:
                              save_strategy="no", fp16=True, report_to="none")
 
 
+def sequence_loss(logits, labels, chunk: int = 512) -> tuple:
+    """Cross-entropy summed over the answer tokens, in slices, so one long sequence cannot exhaust the card."""
+    total = 0.0
+    counted = 0
+    start = 0
+    while start < logits.shape[1]:
+        stop = min(start + chunk, logits.shape[1])
+        piece = logits[:, start:stop, :].float()
+        targets = labels[:, start:stop]
+        total = total + float(torch.nn.functional.cross_entropy(piece.reshape(-1, piece.size(-1)),
+                                                               targets.reshape(-1), ignore_index=-100,
+                                                               reduction="sum"))
+        counted = counted + int((targets != -100).sum())
+        start = stop
+    return total, counted
+
+
+def validation_loss(model, tokenizer, pairs: list, seq_cap: int) -> float:
+    """The held-out loss: mean cross-entropy per answer token over the validation pairs, without gradients."""
+    collator = PadCollator(tokenizer.pad_token_id)
+    was_training = model.training
+    model.eval()
+    total = 0.0
+    counted = 0
+    with torch.no_grad():
+        for pair in pairs:
+            batch = collator([encode_pair(tokenizer, pair, seq_cap)])
+            logits = model(input_ids=batch["input_ids"].to(model.device),
+                           attention_mask=batch["attention_mask"].to(model.device)).logits
+            loss, tokens = sequence_loss(logits[:, :-1, :], batch["labels"][:, 1:].to(model.device))
+            total = total + loss
+            counted = counted + tokens
+            del logits
+    if was_training:
+        model.train()
+    free_gpu()
+    if not counted:
+        return float("nan")
+    return total / counted
+
+
+def mean_of(values: list) -> float:
+    """The average of these numbers, or nan when the list is empty."""
+    if not values:
+        return float("nan")
+    return sum(values) / len(values)
+
+
+def append_training_row(path: str, epoch: int, train_loss: float, held_out_loss: float, learning_rate: float,
+                        seconds: float) -> None:
+    """Add one epoch to the training log, writing the header when the file does not exist yet."""
+    fresh = not os.path.exists(path)
+    with open(path, "a", encoding="utf-8") as handle:
+        if fresh:
+            handle.write("epoch,train_loss,validation_loss,learning_rate,elapsed_seconds\n")
+        handle.write(str(epoch) + "," + format(train_loss, ".4f") + "," + format(held_out_loss, ".4f") + ","
+                     + format(learning_rate, ".8f") + "," + format(seconds, ".1f") + "\n")
+
+
+class EpochLog(TrainerCallback):
+    """One log row per epoch and two held-out replies, so a run shows whether it is learning the task."""
+
+    def __init__(self, model, tokenizer, validation: list, seq_cap: int, log_path: str, started: float) -> None:
+        self.model = model
+        self.tokenizer = tokenizer
+        self.validation = validation
+        self.seq_cap = seq_cap
+        self.log_path = log_path
+        self.started = started
+        self.seen = 0
+
+    def on_epoch_end(self, args, state, control, **kwargs) -> None:
+        rows = state.log_history[self.seen:]
+        self.seen = len(state.log_history)
+        losses = [row["loss"] for row in rows if "loss" in row]
+        rates = [row["learning_rate"] for row in rows if row.get("learning_rate")]
+        epoch = int(round(state.epoch))
+        train_loss = mean_of(losses)
+        held_out = validation_loss(self.model, self.tokenizer, self.validation, self.seq_cap)
+        seconds = time.time() - self.started
+        append_training_row(self.log_path, epoch, train_loss, held_out,
+                            rates[-1] if rates else args.learning_rate, seconds)
+        print("epoch", epoch, "| train loss", format(train_loss, ".4f"), "| validation loss",
+              format(held_out, ".4f"), "| lr", format(rates[-1] if rates else args.learning_rate, ".3g"),
+              "|", format(seconds, ".1f"), "seconds")
+        show_held_out_replies(self.model, self.tokenizer, self.validation, self.seq_cap, epoch)
+
+
+def show_held_out_replies(model, tokenizer, pairs: list, seq_cap: int, epoch: int) -> None:
+    """Two held-out pairs answered in full, beside what the right answer was, printed once per epoch."""
+    was_training = model.training
+    model.eval()
+    for index, pair in enumerate(pairs[:DIAGNOSTIC_PAIRS]):
+        reply = generate(model, tokenizer, chat_prompt(tokenizer, pair["prompt"]), str(model.device), seq_cap)
+        print("epoch", epoch, "| held-out pair", index + 1, "of", DIAGNOSTIC_PAIRS)
+        print("  expected:", json.dumps(pair["answer"], sort_keys=True)[:400])
+        print("  actual:  ", reply["text"].strip()[:400].replace("\n", " "))
+    if was_training:
+        model.train()
+    free_gpu()
+
+
+def print_training_log(path: str) -> None:
+    """The epoch log as it was written, so the notebook shows it without opening the file."""
+    if not os.path.exists(path):
+        print("no training log at", path)
+        return
+    print("training log:", path)
+    with open(path, encoding="utf-8") as handle:
+        print(handle.read().strip())
+
+
+def training_rows(path: str) -> list:
+    """The training log's rows as dicts, one per epoch."""
+    with open(path, newline="", encoding="utf-8") as handle:
+        return list(csv.DictReader(handle))
+
+
+def print_loss_trend(path: str) -> None:
+    """The first and the last epoch's losses on one line, so an overfitting trend is obvious."""
+    rows = training_rows(path)
+    if len(rows) < 2:
+        print("the training log has", len(rows), "epoch rows, so there is no first-to-last trend to show")
+        return
+    print("held-out loss: first epoch", rows[0]["validation_loss"], "| last epoch", rows[-1]["validation_loss"],
+          "| train loss: first epoch", rows[0]["train_loss"], "| last epoch", rows[-1]["train_loss"])
+
+
 def train_adapter(tokenizer, pairs: list, seq_cap: int):
-    """Trains the LoRA on a fresh 4-bit copy of the base model, saves it, and returns the trained model."""
+    """Trains the LoRA on the training split, with a held-out loss and two held-out replies every epoch."""
+    training_pairs, validation_pairs = split_pairs(pairs)
     tuned_model = prepare_tuned_model()
-    dataset = build_dataset(tokenizer, pairs, seq_cap)
+    dataset = build_dataset(tokenizer, training_pairs, seq_cap)
     adapter_dir = os.path.join(WORK_DIR, ADAPTER_DIR_NAME)
+    log_path = os.path.join(WORK_DIR, TRAINING_LOG_NAME)
     args = training_args(adapter_dir, 0)
-    trainer = Trainer(model=tuned_model, args=args, train_dataset=dataset,
-                      data_collator=PadCollator(tokenizer.pad_token_id))
     started = time.time()
+    trainer = Trainer(model=tuned_model, args=args, train_dataset=dataset,
+                      data_collator=PadCollator(tokenizer.pad_token_id),
+                      callbacks=[EpochLog(tuned_model, tokenizer, validation_pairs, seq_cap, log_path, started)])
     trainer.train()
     print("training took", format((time.time() - started) / 60, ".1f"), "minutes")
     tuned_model.save_pretrained(adapter_dir)
@@ -784,7 +934,8 @@ def write_report(untuned: list, tuned: list, pair_count: int, seq_cap: int) -> s
     lines.append("")
     lines.append("Model " + MODEL_ID + ", scored on " + date.today().isoformat() + ". LoRA r=" + str(LORA_R)
                  + ", alpha=" + str(LORA_ALPHA) + ", " + str(EPOCHS) + " epochs over " + str(pair_count)
-                 + " training pairs, on the attention projections only. Greedy decoding, "
+                 + " training pairs with " + str(VALIDATION_PAIRS) + " held out for the validation loss, on the "
+                 "attention projections only. Greedy decoding, "
                  + str(MAX_NEW_TOKENS) + " new tokens, " + str(seq_cap) + " token sequences, the model's own "
                  "chat template on both passes, the benchmark's own prompt and scorer for both.")
     lines.append("")
@@ -883,6 +1034,8 @@ def write_report(untuned: list, tuned: list, pair_count: int, seq_cap: int) -> s
     lines.append("- " + UNTUNED_NAME + ": one record per case before training, with the reply and its timings.")
     lines.append("- " + TUNED_NAME + ": one record per case after training, the same shape.")
     lines.append("- " + ADAPTER_DIR_NAME + "/: the adapter weights, if you want to reuse them.")
+    lines.append("- " + TRAINING_LOG_NAME + ": one row per epoch, with the train loss, the held-out loss, the "
+                 "learning rate and the seconds so far.")
     lines.append("")
     path = os.path.join(WORK_DIR, REPORT_NAME)
     with open(path, "w", encoding="utf-8") as handle:
@@ -928,15 +1081,17 @@ def main() -> None:
     del model
     free_gpu()
     print_gpu_memory("after the untuned pass")
-    print("step 7: training the LoRA on", len(pairs), "pairs")
+    print("step 7: splitting", len(pairs), "pairs and training the LoRA")
     tuned_model = train_adapter(tokenizer, pairs, seq_cap)
+    print_training_log(os.path.join(WORK_DIR, TRAINING_LOG_NAME))
+    print_loss_trend(os.path.join(WORK_DIR, TRAINING_LOG_NAME))
     upload_adapter(tuned_model)
     print_gpu_memory("after training")
     print("step 8: scoring the adapter on the same", len(cases), "cases")
     tuned = score_model(tuned_model, tokenizer, cases, os.path.join(WORK_DIR, TUNED_NAME), device, seq_cap,
                         "adapter")
     print("step 9: writing", REPORT_NAME)
-    path = write_report(untuned, tuned, len(pairs), seq_cap)
+    path = write_report(untuned, tuned, len(pairs) - VALIDATION_PAIRS, seq_cap)
     print("")
     print(open(path, encoding="utf-8").read())
     print("wrote", path, "and the two answer files")

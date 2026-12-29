@@ -55,6 +55,7 @@ TABLE_RULE = "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- 
 PROMPT_SHA256 = "f86082d55084f98f416312f8c38bc1b2b48969d097e247b092a5b347fb3cafb0"
 # The harness this cell reuses, cloned from the branch the cell itself lives on.
 REPO_URL = "https://github.com/tanyadiwedi78-boop/Blame-bench.git"
+# If this branch is deleted after merging, repoint this constant first: main has no pairs.jsonl.
 REPO_BRANCH = "fix/phase5-cells"
 HARNESS_DIR = "/kaggle/working/blame-bench"
 

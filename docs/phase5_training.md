@@ -49,6 +49,17 @@ The tables are from the committed [`comparison.md`](../comparison.md). Brackets 
 - **Gemini is a reference, not part of the paired test.** Its values cover the full eval set, including cases Qwen did not answer. Do not call a difference from Gemini a training gain. The LFM cell is a separate experiment, not a measured row in this guide.
 - **This is an attribution benchmark on injected bugs.** The module is already given. The result does not show that the adapter can search a whole repo, diagnose historical bugs, write correct patches, or that its confidence is calibrated.
 
+## The LFM2.5 row (cell D, not run yet)
+
+[`phase5/kaggle_cell_lfm2_lora.py`](../phase5/kaggle_cell_lfm2_lora.py) is the same experiment on `LiquidAI/LFM2.5-2.6B`: the same 614 pairs, the same 162 eval cases, the same prompt, the same scorer, the same twelve columns, and a paired row over the cases both LFM2.5 passes answered.
+
+- Base weights 4-bit NF4 with double quantization, FP16 compute. LoRA r=16, alpha=32, dropout 0.05 on `q_proj`, `k_proj`, `v_proj` and `out_proj` of the 8 attention layers; 2 epochs, learning rate 2e-4, batch 1 with 8 gradient accumulation steps.
+- Sequence cap 3072, the Qwen run's cap: with LFM2.5's tokenizer the longest eval prompt is 2,978 tokens and the longest training prompt 3,045.
+- Reply budget 1024 new tokens, not Qwen's 320, because LFM2.5 opens every answer with a think block. The report prints the cap and counts the replies that hit it.
+- Needs transformers 5 or newer. On 4.x the model loads but drops its own `rope_parameters`, so the position encoding falls back to 1e6 with no error.
+- A preflight runs one training step and one reply before the long work starts, and prints `PREFLIGHT PASSED` or `PREFLIGHT FAILED`.
+- No number yet: the cell has not run on a GPU.
+
 ## Reproduce the run
 
 1. From the repo root in PowerShell on Python 3.10 or newer, regenerate the split and pairs. The generated `data/pairs.jsonl` should match the committed [`pairs.jsonl`](../pairs.jsonl).

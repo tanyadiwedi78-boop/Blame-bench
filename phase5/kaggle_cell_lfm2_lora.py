@@ -53,9 +53,10 @@ TABLE_HEADER = ("| run | cases asked | answered | parse rate | cap hits | no JSO
 TABLE_RULE = "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"
 # The prompt the benchmark itself sends. If this hash moves, the cell is asking a different question.
 PROMPT_SHA256 = "f86082d55084f98f416312f8c38bc1b2b48969d097e247b092a5b347fb3cafb0"
-# The harness this cell reuses, cloned at the branch it was written on.
+# The harness this cell reuses, cloned from the branch the cell itself lives on.
 REPO_URL = "https://github.com/tanyadiwedi78-boop/Blame-bench.git"
-REPO_BRANCH = "feature/lfm2-lora-row"
+# If this branch is deleted after merging, repoint this constant first: main has no pairs.jsonl.
+REPO_BRANCH = "fix/phase5-cells"
 HARNESS_DIR = "/kaggle/working/blame-bench"
 
 # The five keys the answer contract requires. A reply missing any of them is not an answer.

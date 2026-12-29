@@ -24,6 +24,7 @@ REPORT_NAME = "comparison_lfm25_lora.md"
 UNTUNED_NAME = "answers_untuned_lfm25.jsonl"
 TUNED_NAME = "answers_tuned_lfm25.jsonl"
 ADAPTER_DIR_NAME = "blamebench-lora-lfm25"
+ADAPTER_REPO_ID = "tanyadiwedi78-boop/blamebench-lora-lfm25"
 # LFM2.5 needs transformers 5 or newer. On 4.x the config loads but drops the model's rope_parameters,
 # so the position encoding falls back to 1e6 instead of the model's 1e7: no error, wrong answers.
 MIN_TRANSFORMERS_MAJOR = 5
@@ -597,6 +598,21 @@ def train_adapter(tokenizer, pairs: list, seq_cap: int):
     tuned_model.eval()
     return tuned_model
 
+
+def upload_adapter(tuned_model) -> None:
+    """Uploads the trained adapter to the Hub, so a closed Kaggle session does not lose it."""
+    adapter_dir = os.path.join(WORK_DIR, ADAPTER_DIR_NAME)
+    token = os.environ.get("HF_TOKEN", "")
+    if not token:
+        print("HF_TOKEN is not set, so the adapter was not uploaded and stays in", adapter_dir)
+        return
+    try:
+        tuned_model.push_to_hub(ADAPTER_REPO_ID, token=token)
+        print("adapter uploaded to https://huggingface.co/" + ADAPTER_REPO_ID)
+    except Exception as error:
+        print("the upload failed:", type(error).__name__, str(error)[:300])
+        print("the adapter is still in", adapter_dir)
+
 # --- the preflight: one step and one reply before the night starts ----------------------------
 
 def free_gpu() -> None:
@@ -913,6 +929,7 @@ def main() -> None:
     print_gpu_memory("after the untuned pass")
     print("step 7: training the LoRA on", len(pairs), "pairs")
     tuned_model = train_adapter(tokenizer, pairs, seq_cap)
+    upload_adapter(tuned_model)
     print_gpu_memory("after training")
     print("step 8: scoring the adapter on the same", len(cases), "cases")
     tuned = score_model(tuned_model, tokenizer, cases, os.path.join(WORK_DIR, TUNED_NAME), device, seq_cap,

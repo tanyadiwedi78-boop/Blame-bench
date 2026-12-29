@@ -40,7 +40,6 @@ import sys
 from datetime import date
 from importlib.metadata import PackageNotFoundError, version as package_version
 
-# --- the model, the files, the two caps -------------------------------------------------------
 
 MODEL_ID = "LiquidAI/LFM2.5-2.6B"
 MODEL_LABEL = "LFM2.5-2.6B (untuned, 4-bit)"
@@ -90,7 +89,6 @@ CANDIDATE FUNCTIONS:
 REQUIRED_KEYS = ("cause_category", "suspect_function", "evidence_line", "change_type", "confidence")
 EVIDENCE_PATTERN = re.compile(r"^(?P<path>.+?):(?P<line>\d+):\s*(?P<text>.*)$")
 
-# --- the libraries, loaded after a version check ----------------------------------------------
 
 def check_transformers() -> str:
     """LFM2.5's tokenizer is a transformers 5 class, so 5.x has to be installed before it is imported."""
@@ -121,7 +119,6 @@ if int(transformers.__version__.split(".")[0]) < TRANSFORMERS_MAJOR_NEEDED:
     raise SystemExit("this session is running transformers " + transformers.__version__
                      + ", which is too old for LFM2.5. Restart the session and run this cell first.")
 
-# --- files and cases --------------------------------------------------------------------------
 
 def find_one(names: list, required: bool = True) -> str:
     """The first uploaded file with one of these names, so the notebook does not depend on a folder name."""
@@ -133,6 +130,7 @@ def find_one(names: list, required: bool = True) -> str:
         raise SystemExit("nothing named " + " or ".join(names) + " under /kaggle/input")
     return ""
 
+
 def read_jsonl(path: str) -> list:
     """Every non-empty line of a .jsonl file as one dict, in file order."""
     rows = []
@@ -142,16 +140,19 @@ def read_jsonl(path: str) -> list:
                 rows.append(json.loads(line))
     return rows
 
-# --- the prompt: the benchmark's own text, wrapped in this model's chat template ---------------
 
 def format_candidates(candidates: list) -> str:
+    """The candidate functions as one block of text, in the order the case lists them."""
     blocks = []
     for candidate in candidates:
         header = "--- " + candidate["path"] + "::" + candidate["name"]
         header = header + " (lines " + str(candidate["lineno"]) + " to " + str(candidate["end_lineno"]) + ")"
         blocks.append(header + "\n" + candidate["source"])
     return "\n\n".join(blocks)
+
+
 def build_prompt(case: dict) -> str:
+    """The benchmark prompt for one case, with the four placeholders filled in."""
     text = PROMPT_TEMPLATE
     text = text.replace("<FAILING_TEST>", case["failing_test"])
     text = text.replace("<SHORT_SUMMARY>", case["short_summary"].strip())
@@ -159,12 +160,12 @@ def build_prompt(case: dict) -> str:
     text = text.replace("<CANDIDATES>", format_candidates(case["candidates"]))
     return text
 
+
 def chat_prompt(tokenizer, prompt: str) -> str:
     """The benchmark prompt inside the model's own chat template, with the answer turn opened."""
     messages = [{"role": "user", "content": prompt}]
     return tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
 
-# --- the reply parser, the same one the Qwen rows used -----------------------------------------
 
 def object_at(text: str, start: int) -> str:
     """The balanced {...} that opens at start, ignoring braces inside strings, or an empty string."""
@@ -192,6 +193,8 @@ def object_at(text: str, start: int) -> str:
             if depth == 0:
                 return text[start:index + 1]
     return ""
+
+
 def dicts_in(text: str) -> list:
     """Every balanced object in the text that parses as a JSON dict, in the order they appear."""
     found = []
@@ -209,6 +212,8 @@ def dicts_in(text: str) -> list:
             continue
         index = text.find("{", index + 1)
     return found
+
+
 def parse_answer(text: str) -> dict:
     """The answer object in a reply, preferring a complete five-key one, or an empty dict."""
     cleaned = text.strip()
@@ -224,6 +229,8 @@ def parse_answer(text: str) -> dict:
     if not candidates:
         return {}
     return candidates[0]
+
+
 def parse_status(answer: dict) -> str:
     """answered, missing_keys or no_json, so an object without the five keys is never counted as answered."""
     if not answer:
@@ -233,7 +240,6 @@ def parse_status(answer: dict) -> str:
             return "missing_keys"
     return "answered"
 
-# --- the scorer, the same one the Qwen rows used ------------------------------------------------
 
 def score_answer(answer: dict, case: dict) -> dict:
     function_ok = str(answer.get("suspect_function", "")).strip() == case["module"] + "::" + case["function"]
@@ -255,6 +261,7 @@ def score_answer(answer: dict, case: dict) -> dict:
         "confidence_ok": confidence_ok,
     }
 
+
 def count_status(rows: list, status: str) -> int:
     """How many rows ended in one parse state: answered, missing_keys or no_json."""
     return sum(1 for row in rows if row.get("parse") == status)
@@ -266,10 +273,14 @@ def answered_rows(rows: list) -> list:
 
 
 def rate(rows: list, key: str) -> float:
+    """The share of these rows that scored true for one column."""
     if not rows:
         return 0.0
     return round(sum(1 for row in rows if row["score"].get(key)) / len(rows), 4)
+
+
 def interval(rows: list, key: str) -> str:
+    """The 95% Wilson interval for that share, as a string ready to print."""
     total = len(rows)
     if not total:
         return "n/a"
@@ -280,19 +291,18 @@ def interval(rows: list, key: str) -> str:
     centre = (p + z * z / (2 * total)) / spread
     half = z * math.sqrt(p * (1 - p) / total + z * z / (4 * total * total)) / spread
     return "[" + format(centre - half, ".4f") + ", " + format(centre + half, ".4f") + "]"
-def metric_cells(rows: list, with_valid_json: bool = True) -> str:
+
+
+def metric_cells(rows: list) -> str:
     """The accuracy columns for one run, each with its interval, over the cases it answered."""
     answered = answered_rows(rows)
     cells = []
     for key in ["function_correct", "line_number_correct", "line_correct", "category_correct"]:
         cells.append(format(rate(answered, key), ".4f") + " " + interval(answered, key))
-    if not with_valid_json:
-        return " | ".join(cells)
     # A reply that never parsed is invalid JSON, so this one is counted over every case asked.
     cells.append(format(rate(rows, "valid_json"), ".4f") + " " + interval(rows, "valid_json"))
     return " | ".join(cells)
 
-# --- the model on the T4 ----------------------------------------------------------------------
 
 def load_model():
     """The model in 4-bit, with its own tokenizer, ready to answer one prompt at a time."""
@@ -364,7 +374,6 @@ def free_gpu() -> None:
     used = torch.cuda.memory_allocated() / 1024 ** 3
     print("gpu memory still in use:", format(used, ".2f"), "GiB")
 
-# --- the row, appended under the Qwen rows -----------------------------------------------------
 
 def row_line(rows: list) -> str:
     """One table row: the parse numbers first, then every accuracy column with its interval."""
@@ -431,7 +440,6 @@ def append_to_comparison(rows: list) -> str:
         handle.write("\n".join(lines) + "\n")
     return target
 
-# --- one entry point --------------------------------------------------------------------------
 
 def main() -> None:
     print("=" * 78)

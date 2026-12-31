@@ -1,10 +1,19 @@
 # Blame-bench Phase 5, cell D: LFM2.5-2.6B before and after a LoRA adapter.
+#
+# Two lines in the Kaggle log look like errors and are not:
+#   causal-conv1d: transformers looks for the fast convolution kernel, does not find it, and runs the same
+#     convolution in plain PyTorch. Same maths, slower. Do not pip install it into a session that is
+#     already running; it compiles CUDA code and needs a fresh session.
+#   flash attention: a T4 is Turing, which cannot run it, so the model is pinned to sdpa, the fastest
+#     attention path a T4 has. Attention layers and conv blocks are separate paths: the LoRA is attached
+#     to the attention projections only, and the conv blocks are trained not at all.
 
 
 import csv
 import gc
 import glob
 import hashlib
+import importlib.util
 import json
 import math
 import os
@@ -22,15 +31,18 @@ MODEL_ID = "LiquidAI/LFM2.5-2.6B"
 MODEL_LABEL = "LFM2.5-2.6B (untuned, 4-bit)"
 ADAPTER_LABEL = "LFM2.5-2.6B + LoRA adapter"
 WORK_DIR = "/kaggle/working"
-REPORT_NAME = "comparison_lfm25_lora.md"
+REPORT_NAME = "comparison_lfm_lora.md"
 UNTUNED_NAME = "answers_untuned_lfm25.jsonl"
 TUNED_NAME = "answers_tuned_lfm25.jsonl"
 ADAPTER_DIR_NAME = "blamebench-lora-lfm25"
-ADAPTER_REPO_ID = "tanyadiwedi78-boop/blamebench-lora-lfm25"
+# The account the HF_TOKEN belongs to. check_hub_access stops the run in the first minute when they differ.
+ADAPTER_REPO_ID = "Tanya0706/blamebench-lora-lfm25"
 # LFM2.5 needs transformers 5 or newer. On 4.x the config loads but drops the model's rope_parameters,
 # so the position encoding falls back to 1e6 instead of the model's 1e7: no error, wrong answers.
 MIN_TRANSFORMERS_MAJOR = 5
 MIN_TRANSFORMERS_MINOR = 0
+# A T4 is Turing: flash attention needs sm_80 or newer, so sdpa is the fastest attention path it can run.
+ATTN_IMPLEMENTATION = "sdpa"
 # The Qwen run's sequence cap. A prompt that does not fit is raised to the next cap and printed.
 MAX_SEQ_TOKENS = 3072
 RAISED_SEQ_TOKENS = 4096
@@ -45,8 +57,8 @@ LORA_ALPHA = 32
 LORA_DROPOUT = 0.05
 EXPECTED_CASES = 162
 EXPECTED_PAIRS = 614
-# The pairs are split once with a fixed seed, so the held-out loss is measured on pairs never trained on.
-SPLIT_SEED = 42
+# One seed for the pair split and for training, so a rerun gives the same adapter and the same numbers.
+SEED = 42
 VALIDATION_PAIRS = 60
 TRAINING_LOG_NAME = "training_log.csv"
 DIAGNOSTIC_PAIRS = 2
@@ -149,7 +161,24 @@ import transformers
 from datasets import Dataset
 from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
 from transformers import (AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig, Trainer, TrainerCallback,
-                          TrainingArguments)
+                          TrainingArguments, set_seed)
+
+
+def set_seeds() -> None:
+    """Fixes every random source this run uses, so a rerun gives the same split, order and dropout draws."""
+    random.seed(SEED)
+    torch.manual_seed(SEED)
+    torch.cuda.manual_seed_all(SEED)
+    set_seed(SEED)
+    print("seed:", SEED, "| the same seed gives the same split and the same order; the 4-bit kernels can still "
+          "differ in the last bits, so read a rerun as reproducible to within rounding")
+
+
+def conv_kernel_state() -> str:
+    """Whether the fast causal-conv1d kernel is there; without it the conv blocks run in plain PyTorch."""
+    if importlib.util.find_spec("causal_conv1d") is None:
+        return "plain PyTorch, because causal-conv1d is not installed (the warning in the log is this fallback)"
+    return "the causal-conv1d kernel, because it is installed"
 
 
 def check_environment() -> None:
@@ -159,6 +188,7 @@ def check_environment() -> None:
     print("bitsandbytes", package_version("bitsandbytes"))
     print("peft", package_version("peft"))
     print("datasets", package_version("datasets"))
+    print("attention:", ATTN_IMPLEMENTATION, "| conv blocks:", conv_kernel_state())
 
 # --- step 2: the device, decided once ---------------------------------------------------------
 
@@ -265,11 +295,11 @@ def load_pairs() -> list:
 def split_pairs(pairs: list) -> tuple:
     """The training pairs and the held-out pairs, split once with a fixed seed so every run matches."""
     order = list(range(len(pairs)))
-    random.Random(SPLIT_SEED).shuffle(order)
+    random.Random(SEED).shuffle(order)
     held_out = set(order[:VALIDATION_PAIRS])
     training = [pair for index, pair in enumerate(pairs) if index not in held_out]
     validation = [pair for index, pair in enumerate(pairs) if index in held_out]
-    print("training pairs:", len(training), "| validation pairs:", len(validation), "| seed", SPLIT_SEED)
+    print("training pairs:", len(training), "| validation pairs:", len(validation), "| seed", SEED)
     return training, validation
 
 
@@ -285,6 +315,26 @@ def check_prompt_hash(cases: list) -> None:
     print("prompt hash of case 1:", digest)
     if digest != PROMPT_SHA256:
         raise SystemExit("the prompt no longer matches the benchmark's prompt, so this run would not be comparable")
+
+
+def check_hub_access() -> None:
+    """Checks the token and the account before any GPU time: a wrong namespace here costs a whole run."""
+    token = os.environ.get("HF_TOKEN", "")
+    if not token:
+        raise SystemExit("HF_TOKEN is not set in this session, so the adapter could not be uploaded at the end. "
+                         "Add it under Add-ons, Secrets, attach it to this notebook, and run the cell again.")
+    from huggingface_hub import whoami
+    try:
+        account = whoami(token=token)["name"]
+    except Exception as error:
+        raise SystemExit("the HF_TOKEN was rejected: " + type(error).__name__ + " " + str(error)[:200])
+    owner = ADAPTER_REPO_ID.split("/")[0]
+    print("hugging face account:", account, "| adapter repo:", ADAPTER_REPO_ID)
+    if account.lower() != owner.lower():
+        raise SystemExit("the token belongs to " + account + " but this cell would push to " + ADAPTER_REPO_ID
+                         + ", which it does not own. Set ADAPTER_REPO_ID to " + account + "/"
+                         + ADAPTER_REPO_ID.split("/")[1] + " and run the cell again.")
+
 
 # --- step 4: the tokenizer and the model's own chat template ----------------------------------
 
@@ -360,7 +410,10 @@ def load_model():
         quantization_config=quant_config(),
         torch_dtype=torch.float16,
         device_map={"": 0},
+        attn_implementation=ATTN_IMPLEMENTATION,
     )
+    print("attention implementation in use:",
+          getattr(model.config, "_attn_implementation", None) or getattr(model.config, "attn_implementation", "unknown"))
     model.eval()
     return model
 
@@ -509,27 +562,28 @@ def print_parse_counts(label: str, rows: list) -> None:
 
 # --- step 6: the adapter ----------------------------------------------------------------------
 
-def encode_pair(tokenizer, pair: dict, seq_cap: int) -> dict:
-    """One training example as token ids: the prompt masked out, the answer tokens the only labels."""
+def encode_pair(tokenizer, pair: dict, seq_cap: int) -> tuple:
+    """One training example as token ids, plus whether its prompt had to be cut to fit the cap."""
     prompt_ids = tokenizer(chat_prompt(tokenizer, pair["prompt"]), add_special_tokens=False)["input_ids"]
     answer_text = json.dumps(pair["answer"], ensure_ascii=False) + tokenizer.eos_token
     answer_ids = tokenizer(answer_text, add_special_tokens=False)["input_ids"]
-    room = seq_cap - len(answer_ids)
-    if len(prompt_ids) > room:
-        prompt_ids = prompt_ids[-room:]
-    return {"input_ids": prompt_ids + answer_ids, "labels": [-100] * len(prompt_ids) + answer_ids}
+    room = max(seq_cap - len(answer_ids), 0)
+    cut = len(prompt_ids) > room
+    if cut:
+        prompt_ids = prompt_ids[len(prompt_ids) - room:] if room else []
+    return {"input_ids": prompt_ids + answer_ids, "labels": [-100] * len(prompt_ids) + answer_ids}, cut
 
 
 def build_dataset(tokenizer, pairs: list, seq_cap: int) -> Dataset:
     """Every pair encoded, with the count of prompts that had to be cut printed beside it."""
+    encoded = []
     cut = 0
     for pair in pairs:
-        if prompt_tokens(tokenizer, chat_prompt(tokenizer, pair["prompt"])) > seq_cap:
+        item, was_cut = encode_pair(tokenizer, pair, seq_cap)
+        encoded.append(item)
+        if was_cut:
             cut = cut + 1
     print("training prompts cut for length:", cut, "of", len(pairs))
-    encoded = []
-    for pair in pairs:
-        encoded.append(encode_pair(tokenizer, pair, seq_cap))
     return Dataset.from_list(encoded)
 
 
@@ -595,10 +649,10 @@ def training_args(output_dir: str, steps: int) -> TrainingArguments:
     if steps > 0:
         return TrainingArguments(output_dir=output_dir, max_steps=steps, per_device_train_batch_size=BATCH_SIZE,
                                  gradient_accumulation_steps=1, learning_rate=LEARNING_RATE, logging_steps=1,
-                                 save_strategy="no", fp16=True, report_to="none")
+                                 save_strategy="no", fp16=True, report_to="none", seed=SEED)
     return TrainingArguments(output_dir=output_dir, num_train_epochs=EPOCHS, per_device_train_batch_size=BATCH_SIZE,
                              gradient_accumulation_steps=GRAD_ACCUM, learning_rate=LEARNING_RATE, logging_steps=10,
-                             save_strategy="no", fp16=True, report_to="none")
+                             save_strategy="no", fp16=True, report_to="none", seed=SEED)
 
 
 def sequence_loss(logits, labels, chunk: int = 512) -> tuple:
@@ -627,7 +681,8 @@ def validation_loss(model, tokenizer, pairs: list, seq_cap: int) -> float:
     counted = 0
     with torch.no_grad():
         for pair in pairs:
-            batch = collator([encode_pair(tokenizer, pair, seq_cap)])
+            item, _cut = encode_pair(tokenizer, pair, seq_cap)
+            batch = collator([item])
             logits = model(input_ids=batch["input_ids"].to(model.device),
                            attention_mask=batch["attention_mask"].to(model.device)).logits
             loss, tokens = sequence_loss(logits[:, :-1, :], batch["labels"][:, 1:].to(model.device))
@@ -750,19 +805,21 @@ def train_adapter(tokenizer, pairs: list, seq_cap: int):
     return tuned_model
 
 
-def upload_adapter(tuned_model) -> None:
-    """Uploads the trained adapter to the Hub, so a closed Kaggle session does not lose it."""
+def upload_adapter(tuned_model) -> bool:
+    """Uploads the trained adapter to the Hub and says whether it landed, so a closed session cannot lose it."""
     adapter_dir = os.path.join(WORK_DIR, ADAPTER_DIR_NAME)
     token = os.environ.get("HF_TOKEN", "")
     if not token:
-        print("HF_TOKEN is not set, so the adapter was not uploaded and stays in", adapter_dir)
-        return
+        print("ADAPTER NOT UPLOADED: HF_TOKEN is not set, so the adapter stays in", adapter_dir)
+        return False
     try:
         tuned_model.push_to_hub(ADAPTER_REPO_ID, token=token)
-        print("adapter uploaded to https://huggingface.co/" + ADAPTER_REPO_ID)
     except Exception as error:
-        print("the upload failed:", type(error).__name__, str(error)[:300])
-        print("the adapter is still in", adapter_dir)
+        print("ADAPTER NOT UPLOADED:", type(error).__name__, str(error)[:300])
+        print("the weights are only in", adapter_dir, "and they go when this session closes")
+        return False
+    print("adapter uploaded to https://huggingface.co/" + ADAPTER_REPO_ID)
+    return True
 
 # --- the preflight: one step and one reply before the night starts ----------------------------
 
@@ -924,7 +981,7 @@ def timing_summary(rows: list) -> tuple:
 
 # --- step 9: the report, saved and printed -----------------------------------------------------
 
-def write_report(untuned: list, tuned: list, pair_count: int, seq_cap: int) -> str:
+def write_report(untuned: list, tuned: list, pair_count: int, seq_cap: int, adapter_uploaded: bool) -> str:
     """Writes the four-row table, the paired tables and the caveats, and returns the path."""
     untuned_paired, tuned_paired = paired_rows(untuned, tuned)
     speed_untuned, seconds_untuned = timing_summary(untuned)
@@ -1006,9 +1063,9 @@ def write_report(untuned: list, tuned: list, pair_count: int, seq_cap: int) -> s
     lines.append("| " + ADAPTER_LABEL + " | " + format(speed_tuned, ".2f") + " | "
                  + format(seconds_tuned, ".1f") + " | " + str(len(tuned)) + " |")
     lines.append("")
-    lines.append("These are 4-bit weights in transformers on one T4, not the GGUF rows: a GGUF Q4_K_M row for "
-                 "LFM2-1.2B and LFM2-2.6B from phase5/kaggle_cell_lfm2_gguf.py is a different quantisation "
-                 "on a different runtime and stays reference only, exactly like the Gemini row.")
+    lines.append("These are 4-bit weights in transformers on one T4, not the GGUF rows: a GGUF Q4_K_M row from "
+                 "the GGUF cell on feature/lfm2-gguf-rows is a different quantisation on a different runtime "
+                 "and stays reference only, exactly like the Gemini row.")
     lines.append("")
     lines.append("## What this does and does not show")
     lines.append("")
@@ -1023,6 +1080,9 @@ def write_report(untuned: list, tuned: list, pair_count: int, seq_cap: int) -> s
                  "the think tag. The cap hits column says whether " + str(MAX_NEW_TOKENS) + " tokens was enough "
                  "for the untuned pass; if that number is large, raise MAX_NEW_TOKENS and rerun, and nothing "
                  "else changes.")
+    lines.append("- Attention ran on " + ATTN_IMPLEMENTATION + ", because a T4 cannot run flash attention, and the "
+                 "conv blocks ran " + conv_kernel_state() + ". Both are the model's own layers rather than the "
+                 "adapter's: the LoRA touches the attention projections only.")
     lines.append("- The eval cases are injected bugs from four repos, with the module already given. A row here "
                  "does not say the model can search a repository or fix anything.")
     lines.append("- Liquid AI's model card recommends LFM2.5 for agentic workloads, tool use, data extraction and "
@@ -1033,7 +1093,12 @@ def write_report(untuned: list, tuned: list, pair_count: int, seq_cap: int) -> s
     lines.append("")
     lines.append("- " + UNTUNED_NAME + ": one record per case before training, with the reply and its timings.")
     lines.append("- " + TUNED_NAME + ": one record per case after training, the same shape.")
-    lines.append("- " + ADAPTER_DIR_NAME + "/: the adapter weights, if you want to reuse them.")
+    if adapter_uploaded:
+        lines.append("- the adapter is on the Hub at https://huggingface.co/" + ADAPTER_REPO_ID
+                     + ", with a copy in " + ADAPTER_DIR_NAME + "/.")
+    else:
+        lines.append("- the adapter was NOT uploaded, so it exists only in " + ADAPTER_DIR_NAME + "/ in this "
+                     "session and is lost when the session closes.")
     lines.append("- " + TRAINING_LOG_NAME + ": one row per epoch, with the train loss, the held-out loss, the "
                  "learning rate and the seconds so far.")
     lines.append("")
@@ -1056,6 +1121,7 @@ def main() -> None:
     check_environment()
     print("step 2: the device")
     device = resolve_device()
+    set_seeds()
     print("step 3: the harness, the cases and the pairs")
     clone_harness()
     cases = load_eval_cases()
@@ -1065,6 +1131,7 @@ def main() -> None:
     tokenizer = load_tokenizer()
     ensure_chat_template(tokenizer)
     seq_cap = resolve_sequence_cap(tokenizer, cases, pairs)
+    check_hub_access()
     print("step 5: the preflight")
     passed = run_preflight(tokenizer, cases, pairs, device, seq_cap)
     if not passed:
@@ -1082,19 +1149,23 @@ def main() -> None:
     free_gpu()
     print_gpu_memory("after the untuned pass")
     print("step 7: splitting", len(pairs), "pairs and training the LoRA")
+    set_seeds()
     tuned_model = train_adapter(tokenizer, pairs, seq_cap)
     print_training_log(os.path.join(WORK_DIR, TRAINING_LOG_NAME))
     print_loss_trend(os.path.join(WORK_DIR, TRAINING_LOG_NAME))
-    upload_adapter(tuned_model)
+    adapter_uploaded = upload_adapter(tuned_model)
     print_gpu_memory("after training")
     print("step 8: scoring the adapter on the same", len(cases), "cases")
     tuned = score_model(tuned_model, tokenizer, cases, os.path.join(WORK_DIR, TUNED_NAME), device, seq_cap,
                         "adapter")
     print("step 9: writing", REPORT_NAME)
-    path = write_report(untuned, tuned, len(pairs) - VALIDATION_PAIRS, seq_cap)
+    path = write_report(untuned, tuned, len(pairs) - VALIDATION_PAIRS, seq_cap, adapter_uploaded)
     print("")
     print(open(path, encoding="utf-8").read())
     print("wrote", path, "and the two answer files")
+    if not adapter_uploaded:
+        print("READ THIS: the adapter was not uploaded. Download " + os.path.join(WORK_DIR, ADAPTER_DIR_NAME)
+              + " before this session closes, or the trained weights are gone.")
     print("step 10: freeing the GPU")
     del tuned_model
     free_gpu()

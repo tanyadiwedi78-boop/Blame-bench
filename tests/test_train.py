@@ -19,7 +19,7 @@ CASE = {
     "failing_test": "test_shipping.py::test_fee_at_exactly_five_kilos",
     "short_summary": "E   assert 48 == 40",
     "traceback": "FAILED test_shipping.py::test_fee_at_exactly_five_kilos",
-    "candidates": [{"path": "shipping.py", "name": "shipping_fee", "lineno": 1, "end_lineno": 8, "source": "def shipping_fee(): ..."}],
+    "candidates": [{"path": "shipping.py", "name": "shipping_fee", "lineno": 1, "end_lineno": 8, "source": "def shipping_fee(weight_kg):\n    if weight_kg <= 5:\n        return 40\n    return 48"}],
 }
 
 
@@ -42,11 +42,19 @@ def test_the_label_has_exactly_the_five_contract_keys() -> None:
     assert label["change_type"] in contract["change_type"]
 
 
-def test_the_label_names_the_buggy_line_not_the_original() -> None:
+def test_the_label_names_the_line_the_model_is_shown() -> None:
     label = build_label(CASE)
     assert label["suspect_function"] == "shipping.py::shipping_fee"
-    assert label["evidence_line"] == "shipping.py:2: if weight_kg < 5:"
+    assert label["evidence_line"] == "shipping.py:2: if weight_kg <= 5:"
     assert label["confidence"] == 1.0
+
+
+def test_the_target_line_exists_in_the_prompt_the_model_reads() -> None:
+    pair = build_pair(CASE)
+    target = pair["answer"]["evidence_line"].split(": ", 1)[1]
+    source = CASE["candidates"][0]["source"]
+    assert target in pair["prompt"]
+    assert target in source
 
 
 def test_the_prompt_is_the_one_the_evaluator_sends() -> None:
@@ -71,7 +79,7 @@ def test_a_change_type_that_does_not_match_the_kind_is_refused() -> None:
 
 
 def test_a_line_that_did_not_change_is_refused() -> None:
-    assert label_problem(broken(line_after="    if weight_kg <= 5:")) == "line_after is the same as line_before"
+    assert label_problem(broken(line_after="    if weight_kg <= 5:")) == "the visible line did not change"
 
 
 def test_a_case_with_no_candidates_is_refused() -> None:

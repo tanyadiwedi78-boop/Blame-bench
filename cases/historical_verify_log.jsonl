@@ -1,0 +1,124 @@
+{"sha": "e6a24aa", "built": false, "why": "diff is not a single-line replacement"}
+{"sha": "8014ec6", "built": false, "why": "diff is not a single-line replacement"}
+{"sha": "3aa568c", "built": true, "kind": "unclassified", "function": "_asciidoc_row", "failing_test": "test/test_output.py::test_asciidoc", "module": "tabulate/__init__.py"}
+{"sha": "5373ebf", "built": false, "why": "diff is not a single-line replacement"}
+{"sha": "032dc0d", "built": false, "why": "diff is not a single-line replacement"}
+{"sha": "058f022", "built": false, "why": "still green after the revert"}
+{"sha": "87a9a4e", "built": false, "why": "changed line is not inside a 4-60 line function"}
+{"sha": "886e2ed", "built": false, "why": "tests not green at the commit"}
+{"sha": "d29909b", "built": false, "why": "tests not green at the commit"}
+{"sha": "cf45298", "built": false, "why": "tests not green at the commit"}
+{"sha": "1f49977", "built": false, "why": "still green after the revert"}
+{"sha": "f99343a", "built": false, "why": "diff is not a single-line replacement"}
+{"sha": "049d7d9", "built": false, "why": "still green after the revert"}
+{"sha": "4e97640", "built": false, "why": "still green after the revert"}
+{"sha": "0655054", "built": false, "why": "diff is not a single-line replacement"}
+{"sha": "6270b5e", "built": false, "why": "changed line is not inside a 4-60 line function"}
+{"sha": "1e6c795", "built": true, "kind": "wrong_constant", "function": "dt_to_timestamp", "failing_test": "tests/test_timeutils.py::test_isoparse_timezone_suffix", "module": "boltons/timeutils.py"}
+{"sha": "f387b64", "built": false, "why": "changed line is not inside a 4-60 line function"}
+{"sha": "d885f05", "built": false, "why": "changed line is not inside a 4-60 line function"}
+{"sha": "40fffc5", "built": false, "why": "changed line is not inside a 4-60 line function"}
+{"sha": "3fe7b94", "built": false, "why": "changed line is not inside a 4-60 line function"}
+{"sha": "4e5faa3", "built": false, "why": "changed line is not inside a 4-60 line function"}
+{"sha": "73e22c9", "built": false, "why": "diff is not a single-line replacement"}
+{"sha": "5eb6cc0", "built": false, "why": "diff is not a single-line replacement"}
+{"sha": "f5f5cd8", "built": false, "why": "changed line is not inside a 4-60 line function"}
+{"sha": "ec1ff9f", "built": false, "why": "changed line is not inside a 4-60 line function"}
+{"sha": "c1c25da", "built": false, "why": "changed line is not inside a 4-60 line function"}
+{"sha": "f1034b0", "built": false, "why": "changed line is not inside a 4-60 line function"}
+{"sha": "eb65901", "built": false, "why": "changed line is not inside a 4-60 line function"}
+{"sha": "99dec84", "built": false, "why": "changed line is not inside a 4-60 line function"}
+{"sha": "ead236e", "built": false, "why": "diff is not a single-line replacement"}
+{"sha": "1e61524", "built": false, "why": "diff is not a single-line replacement"}
+{"sha": "55dfe50", "built": false, "why": "changed line is not inside a 4-60 line function"}
+{"sha": "ebc7a8f", "built": false, "why": "diff is not a single-line replacement"}
+{"sha": "d0a284f", "built": false, "why": "diff is not a single-line replacement"}
+{"sha": "609cabe", "built": false, "why": "diff is not a single-line replacement"}
+{"sha": "4aa77cd", "built": false, "why": "changed line is not inside a 4-60 line function"}
+{"sha": "766b554", "built": true, "kind": "flip_comparison", "function": "bytes2human", "failing_test": "tests/test_strutils.py::test_bytes2human", "module": "boltons/strutils.py"}
+{"sha": "8a2a93d", "built": false, "why": "changed line is not inside a 4-60 line function"}
+{"sha": "f9c4f30", "built": false, "why": "tests not green at the commit"}
+{"sha": "b4697c1", "built": false, "why": "tests not green at the commit"}
+{"sha": "6cac49c", "built": false, "why": "tests not green at the commit"}
+{"sha": "4815fc8", "built": false, "why": "tests not green at the commit"}
+{"sha": "c2b04b4", "built": false, "why": "tests not green at the commit"}
+{"sha": "93185b2", "built": false, "why": "tests not green at the commit"}
+{"sha": "8ba3a7f", "built": false, "why": "tests not green at the commit"}
+{"sha": "16a258e", "built": false, "why": "tests not green at the commit"}
+{"sha": "754afdd", "built": false, "why": "tests not green at the commit"}
+{"sha": "64e6430", "built": false, "why": "tests not green at the commit"}
+{"sha": "4457dec", "built": false, "why": "tests not green at the commit"}
+{"sha": "0a20b37", "built": false, "why": "tests not green at the commit"}
+{"sha": "9a5017d", "built": false, "why": "tests not green at the commit"}
+{"sha": "962b310", "built": false, "why": "tests not green at the commit"}
+{"sha": "2914613", "built": false, "why": "tests not green at the commit"}
+{"sha": "d69c177", "built": false, "why": "tests not green at the commit"}
+{"sha": "139d5dc", "built": false, "why": "tests not green at the commit"}
+{"sha": "55a2791", "built": false, "why": "tests not green at the commit"}
+{"sha": "14208cf", "built": false, "why": "tests not green at the commit"}
+{"sha": "f74b7e5", "built": false, "why": "tests not green at the commit"}
+{"sha": "b1cd936", "built": false, "why": "tests not green at the commit"}
+{"sha": "01fb908", "built": false, "why": "diff is not a single-line replacement"}
+{"sha": "ae341f3", "built": false, "why": "changed line is not inside a 4-60 line function"}
+{"sha": "dd252de", "built": false, "why": "tests not green at the commit"}
+{"sha": "fea8817", "built": false, "why": "still green after the revert"}
+{"sha": "b1df971", "built": false, "why": "tests not green at the commit"}
+{"sha": "650b09c", "built": false, "why": "changed line is not inside a 4-60 line function"}
+{"sha": "f0b496f", "built": false, "why": "changed line is not inside a 4-60 line function"}
+{"sha": "c4a489d", "built": false, "why": "changed line is not inside a 4-60 line function"}
+{"sha": "d2eba03", "built": false, "why": "diff is not a single-line replacement"}
+{"sha": "c696ac6", "built": false, "why": "tests not green at the commit"}
+{"sha": "307b0bb", "built": false, "why": "tests not green at the commit"}
+{"sha": "a69f8a5", "built": false, "why": "tests not green at the commit"}
+{"sha": "3390863", "built": false, "why": "tests not green at the commit"}
+{"sha": "ffac221", "built": false, "why": "tests not green at the commit"}
+{"sha": "dd87e4f", "built": false, "why": "tests not green at the commit"}
+{"sha": "96316e3", "built": false, "why": "still green after the revert"}
+{"sha": "ba5a11c", "built": false, "why": "tests not green at the commit"}
+{"sha": "3dab3f3", "built": false, "why": "tests not green at the commit"}
+{"sha": "d27d366", "built": false, "why": "tests not green at the commit"}
+{"sha": "d19c2fb", "built": false, "why": "tests not green at the commit"}
+{"sha": "36fb308", "built": false, "why": "still green after the revert"}
+{"sha": "b1ed1fd", "built": false, "why": "changed line is not inside a 4-60 line function"}
+{"sha": "0978de5", "built": false, "why": "diff is not a single-line replacement"}
+{"sha": "af40a32", "built": false, "why": "diff is not a single-line replacement"}
+{"sha": "e52c5ba", "built": false, "why": "diff is not a single-line replacement"}
+{"sha": "20c6370", "built": false, "why": "diff is not a single-line replacement"}
+{"sha": "6c48142", "built": false, "why": "diff is not a single-line replacement"}
+{"sha": "05e88d2", "built": false, "why": "diff is not a single-line replacement"}
+{"sha": "1707234", "built": false, "why": "still green after the revert"}
+{"sha": "3f0757e", "built": false, "why": "still green after the revert"}
+{"sha": "38d345b", "built": false, "why": "changed line is not inside a 4-60 line function"}
+{"sha": "adc5630", "built": false, "why": "diff is not a single-line replacement"}
+{"sha": "cd32c62", "built": false, "why": "still green after the revert"}
+{"sha": "ecb2a1d", "built": true, "kind": "wrong_variable", "function": "_afterpoint", "failing_test": "test/test_internal.py::test_align_column_decimal_with_thousand_separators", "module": "tabulate.py"}
+{"sha": "293ff59", "built": false, "why": "diff is not a single-line replacement"}
+{"sha": "0e714f1", "built": false, "why": "tests not green at the commit"}
+{"sha": "ee2de9f", "built": false, "why": "tests not green at the commit"}
+{"sha": "b0a4132", "built": false, "why": "tests not green at the commit"}
+{"sha": "3c9800c", "built": false, "why": "tests not green at the commit"}
+{"sha": "63b37d8", "built": false, "why": "tests not green at the commit"}
+{"sha": "9c9d7fa", "built": false, "why": "tests not green at the commit"}
+{"sha": "94f5a6a", "built": false, "why": "tests not green at the commit"}
+{"sha": "53ac1a7", "built": false, "why": "tests not green at the commit"}
+{"sha": "8d389a7", "built": false, "why": "tests not green at the commit"}
+{"sha": "0199387", "built": false, "why": "tests not green at the commit"}
+{"sha": "2b66ab9", "built": false, "why": "tests not green at the commit"}
+{"sha": "ddbb64a", "built": false, "why": "tests not green at the commit"}
+{"sha": "a58e478", "built": false, "why": "tests not green at the commit"}
+{"sha": "7e3afe2", "built": false, "why": "changed line is not inside a 4-60 line function"}
+{"sha": "65484fb", "built": false, "why": "tests not green at the commit"}
+{"sha": "f50230a", "built": false, "why": "tests not green at the commit"}
+{"sha": "f6467a6", "built": false, "why": "tests not green at the commit"}
+{"sha": "f89db53", "built": false, "why": "tests not green at the commit"}
+{"sha": "a9b9765", "built": false, "why": "tests not green at the commit"}
+{"sha": "f652341", "built": false, "why": "tests not green at the commit"}
+{"sha": "fa3f668", "built": false, "why": "diff is not a single-line replacement"}
+{"sha": "efcf79c", "built": false, "why": "diff is not a single-line replacement"}
+{"sha": "c5f3b57", "built": false, "why": "changed line is not inside a 4-60 line function"}
+{"sha": "281c0e6", "built": false, "why": "changed line is not inside a 4-60 line function"}
+{"sha": "41a6db2", "built": false, "why": "diff is not a single-line replacement"}
+{"sha": "a7ad91b", "built": false, "why": "diff is not a single-line replacement"}
+{"sha": "e209943", "built": true, "kind": "wrong_variable", "function": "_normalize_tabular_data", "failing_test": "test_input.py::test_iterable_of_iterables_headers", "module": "tabulate.py"}
+{"sha": "2ea9539", "built": false, "why": "diff is not a single-line replacement"}
+{"sha": "a7673f4", "built": false, "why": "changed line is not inside a 4-60 line function"}

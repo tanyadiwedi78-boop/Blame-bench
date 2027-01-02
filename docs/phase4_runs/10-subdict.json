@@ -1,0 +1,33 @@
+{
+  "approved": null,
+  "candidates_retrieved": 2,
+  "candidates_tried": 1,
+  "commit": "2a14a5d7b86619e860a0f79a7bb427d20278305b",
+  "diagnosis": {
+    "cause_category": "swap_operator",
+    "change_type": "change_operator",
+    "confidence": 1.0,
+    "evidence_line": "boltons/dictutils.py:1061:keys = set(keep) + set(drop)",
+    "suspect_function": "boltons/dictutils.py::subdict"
+  },
+  "failing_test": "tests/test_dictutils.py::test_subdict",
+  "outcome": "stopped: no candidate edit passed the tests",
+  "patch": {},
+  "repo": "/tmp/p1/p4/try_0",
+  "sandbox": {
+    "isolation": "none",
+    "mode": "temp-copy",
+    "timed_out": null,
+    "timeout_seconds": 120
+  },
+  "started_at": "2026-12-17T07:15:51+00:00",
+  "tests_after": {
+    "failed": null,
+    "passed": null
+  },
+  "tests_before": {
+    "failed": 16,
+    "passed": 605
+  },
+  "wall_seconds": 11.1
+}

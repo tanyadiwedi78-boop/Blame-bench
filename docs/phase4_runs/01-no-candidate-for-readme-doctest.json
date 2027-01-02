@@ -1,0 +1,27 @@
+{
+  "approved": null,
+  "candidates_retrieved": 0,
+  "candidates_tried": 0,
+  "commit": "af5ec4738f425153ccf055533b5c0521134b86dd",
+  "diagnosis": {},
+  "failing_test": "README.md::README.md",
+  "outcome": "stopped: no candidate function for README.md::README.md",
+  "patch": {},
+  "repo": "/tmp/p1/p4/tabulate_broken",
+  "sandbox": {
+    "isolation": "none",
+    "mode": "temp-copy",
+    "timed_out": null,
+    "timeout_seconds": 120
+  },
+  "started_at": "2026-12-17T07:15:31+00:00",
+  "tests_after": {
+    "failed": null,
+    "passed": null
+  },
+  "tests_before": {
+    "failed": 14,
+    "passed": 368
+  },
+  "wall_seconds": 2.81
+}

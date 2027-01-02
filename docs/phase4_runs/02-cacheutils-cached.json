@@ -1,0 +1,33 @@
+{
+  "approved": null,
+  "candidates_retrieved": 2,
+  "candidates_tried": 1,
+  "commit": "1943cc1395644c43ec9a82c0de06be37201cd0d9",
+  "diagnosis": {
+    "cause_category": "remove_return",
+    "change_type": "restore_return",
+    "confidence": 1.0,
+    "evidence_line": "boltons/cacheutils.py:570:return cache",
+    "suspect_function": "boltons/cacheutils.py::cached"
+  },
+  "failing_test": "tests/test_cacheutils.py::test_cached_dec",
+  "outcome": "stopped: no candidate edit passed the tests",
+  "patch": {},
+  "repo": "/tmp/p1/p4/boltons_broken",
+  "sandbox": {
+    "isolation": "none",
+    "mode": "temp-copy",
+    "timed_out": null,
+    "timeout_seconds": 120
+  },
+  "started_at": "2026-12-17T07:15:41+00:00",
+  "tests_after": {
+    "failed": null,
+    "passed": null
+  },
+  "tests_before": {
+    "failed": 18,
+    "passed": 603
+  },
+  "wall_seconds": 4.07
+}

@@ -56,35 +56,65 @@ def parse_failed_ids(output: str) -> list[str]:
     return ids
 
 
-def parse_exception_type(output: str, test_id: str) -> str:
+def failure_block(output: str, test_id: str) -> str:
+    """The traceback block pytest printed for one test, or an empty string."""
+    name = test_id.rsplit("::", 1)[-1].split("[", 1)[0]
+    lines = output.splitlines()
+    start = -1
+    for position, line in enumerate(lines):
+        if line.startswith("___") and name in line:
+            start = position
+    if start < 0:
+        return ""
+    picked = []
+    for line in lines[start + 1:]:
+        if line.startswith("___") or line.startswith("==="):
+            break
+        picked.append(line)
+    return "\n".join(picked)
+
+
+def failed_line(output: str, test_id: str) -> str:
     for line in output.splitlines():
-        if not line.startswith("FAILED " + test_id):
+        if line.startswith("FAILED " + test_id):
+            return line.strip()
+    return ""
+
+
+def parse_exception_type(output: str, test_id: str) -> str:
+    block = failure_block(output, test_id)
+    for line in block.splitlines():
+        stripped = line.strip()
+        if not stripped.startswith("E "):
             continue
-        if " - " not in line:
-            return "unknown"
-        detail = line.split(" - ", 1)[1]
-        return detail.split(":", 1)[0].strip()
+        head = stripped[2:].split(":", 1)[0].strip()
+        if head.endswith("Error") or head.endswith("Exception"):
+            return head
+    if "assert" in block:
+        return "assertion"
+    line = failed_line(output, test_id)
+    if " - " in line:
+        return line.split(" - ", 1)[1].split(":", 1)[0].strip()
     return "unknown"
 
 
 def short_summary(output: str, test_id: str) -> str:
     """The two lines a reader needs: which test failed, and what it expected."""
     picked = []
-    for line in output.splitlines():
-        stripped = line.strip()
-        if stripped.startswith("FAILED " + test_id):
-            picked.append(stripped)
+    line = failed_line(output, test_id)
+    if line:
+        picked.append(line)
+    for part in failure_block(output, test_id).splitlines():
+        stripped = part.strip()
         if stripped.startswith("E "):
             picked.append(stripped)
     if not picked:
         return "no summary"
-    return "\n".join(picked[-3:])[:400]
+    return "\n".join(picked[:3])[:400]
 
 
-def run_pytest(repo_dir: Path, timeout_s: int, target: str | None = None) -> PytestRun:
+def run_pytest(repo_dir: Path, timeout_s: int) -> PytestRun:
     command = [sys.executable, "-m", "pytest", *PYTEST_ARGS]
-    if target is not None:
-        command.append(target)
     try:
         done = subprocess.run(command, cwd=str(repo_dir), capture_output=True, text=True, timeout=timeout_s)
     except subprocess.TimeoutExpired as error:
@@ -266,10 +296,11 @@ def inject_repo(repo_dir: Path, repo_name: str, limit: int, timeout_s: int) -> d
                             kept_failures.append(test_id)
                     detail_output = ""
                     exception_type = "unknown"
-                    if kept_failures and not run.timed_out:
-                        detail = run_pytest(scratch, timeout_s, target=kept_failures[0])
-                        detail_output = detail.output
-                        exception_type = parse_exception_type(detail.output, kept_failures[0])
+                    if kept_failures:
+                        detail_output = failure_block(run.output, kept_failures[0])
+                        exception_type = parse_exception_type(run.output, kept_failures[0])
+                        if not detail_output:
+                            detail_output = run.output[-4000:]
                     module_path.write_text(original, encoding="utf-8")
                     if run.timed_out:
                         rejected.append(reject_row(relative, func.name, kind, "timeout"))
@@ -281,7 +312,7 @@ def inject_repo(repo_dir: Path, repo_name: str, limit: int, timeout_s: int) -> d
                         rejected.append(reject_row(relative, func.name, kind, "no_new_failure"))
                         continue
                     candidates = candidate_list(relative, original, functions, func.name, 5)
-                    summary = short_summary(detail_output, kept_failures[0])
+                    summary = short_summary(run.output, kept_failures[0])
                     cases.append(
                         build_case(
                             repo_name,

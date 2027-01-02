@@ -1,0 +1,33 @@
+{
+  "approved": null,
+  "candidates_retrieved": 5,
+  "candidates_tried": 3,
+  "commit": "406cb6ea5918b1be63b79f1117a675e73003aa78",
+  "diagnosis": {
+    "cause_category": "wrong_constant",
+    "change_type": "change_constant",
+    "confidence": 0.9,
+    "evidence_line": "boltons/formatutils.py:123: ret, max_anon = '', 1",
+    "suspect_function": "boltons/formatutils.py::infer_positional_format_args"
+  },
+  "failing_test": "tests/test_formatutils.py::test_pos_infer",
+  "outcome": "stopped: no candidate edit passed the tests",
+  "patch": {},
+  "repo": "/tmp/p1/p4/try_2",
+  "sandbox": {
+    "isolation": "none",
+    "mode": "temp-copy",
+    "timed_out": null,
+    "timeout_seconds": 120
+  },
+  "started_at": "2026-12-17T07:17:13+00:00",
+  "tests_after": {
+    "failed": null,
+    "passed": null
+  },
+  "tests_before": {
+    "failed": 15,
+    "passed": 606
+  },
+  "wall_seconds": 9.35
+}
